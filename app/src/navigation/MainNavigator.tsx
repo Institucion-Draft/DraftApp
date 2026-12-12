@@ -58,7 +58,8 @@ import DraftTimerScreen from '../screens/DraftTimerScreen';
 import SettingsScreen from '../screens/SettingsScreen';
 import AchievementsScreen from '../screens/AchievementsScreen';
 import AchievementDetailScreen from '../screens/AchievementDetailScreen';
-import { LIGHT_LOCKED_OPTIONS, lightLockedLayout, useTheme } from '../theme';
+import SeasonRecapScreen from '../screens/SeasonRecapScreen';
+import { DARK_LOCKED_OPTIONS, LIGHT_LOCKED_OPTIONS, darkLockedLayout, lightLockedLayout, useTheme } from '../theme';
 import type { MainStackParamList } from './mainStackParams';
 
 export type { MainStackParamList } from './mainStackParams';
@@ -138,6 +139,12 @@ export default function MainStackNavigator() {
           name="WorkspaceSeason"
           component={WorkspaceSeasonScreen}
           options={{ title: 'Temporada', headerBackTitle: 'Atrás' }}
+        />
+        <Stack.Screen
+          name="SeasonRecap"
+          component={SeasonRecapScreen}
+          options={{ ...DARK_LOCKED_OPTIONS, title: '', headerBackTitle: 'Atrás' }}
+          layout={darkLockedLayout}
         />
         <Stack.Screen
           name="WorkspaceSeasonHistory"

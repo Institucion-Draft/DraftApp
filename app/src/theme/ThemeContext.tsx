@@ -68,6 +68,16 @@ export function ForceLightTheme({ children }: { children: React.ReactNode }) {
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
 
+/** Igual que ForceLightTheme pero con la paleta oscura (pantalla del Resumen de temporada). */
+export function ForceDarkTheme({ children }: { children: React.ReactNode }) {
+  const parent = useTheme();
+  const value = useMemo<ThemeContextValue>(
+    () => ({ mode: 'dark', colors: palettes.dark, toggleMode: parent.toggleMode }),
+    [parent.toggleMode]
+  );
+  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
+}
+
 export function useTheme(): ThemeContextValue {
   const ctx = useContext(ThemeContext);
   if (!ctx) throw new Error('useTheme debe usarse dentro de ThemeProvider');
