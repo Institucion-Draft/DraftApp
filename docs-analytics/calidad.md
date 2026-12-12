@@ -178,7 +178,7 @@ select chequeo from analytics_control.verificacion where chequeo like 'conciliac
 
 | ID | Verifica | Umbral | Sev. |
 |---|---|---|---|
-| P-CON-01 | Enfrentamientos oficiales publicados (victoria, rol `player`) = `v_participant_official_results` | **0 filas** de la consulta anterior para `enfrentamientos` | BLOQUEA |
+| P-CON-01 | Enfrentamientos jugados publicados (`victoria` o `empate`, rol `player`; el empate BO2 es jugado y no ganado, 0167/0168) = `v_participant_official_results` | **0 filas** de la consulta anterior para `enfrentamientos` | BLOQUEA |
 | P-CON-02 | Partidas oficiales publicadas (rol `player`) = `v_participant_official_games` **menos las partidas de cruces decididos por walkover** (regla de publicación) | **0 filas** para `partidas` | BLOQUEA |
 | P-CON-03 | **Exportado = base − exclusión − lo no publicado.** Ver `P-PRIV-04` (ADMIN): el `count(*)` de cada tabla exportada = filas de la vista base con `not excluido` y sin walkover (menos las partidas de cruces no publicados). | igualdad exacta | BLOQUEA |
 | P-CON-04 | Todo cruce con victoria tiene al menos una partida publicada | `select count(*) from analytics.enfrentamientos e where e.resultado = 'victoria' and not exists (select 1 from analytics.partidas p where p.enfrentamiento_id = e.id)` ≤ 2 % de los enfrentamientos con victoria | AVISO |

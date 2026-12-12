@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Resumen de temporada — maqueta</title>
+<style>
+:root{--bg:#0b0e17;--bg2:#141a2b;--text:#f4f5f8;--mute:#9aa3b8;--line:rgba(255,255,255,.09);--gold:#e0bf4a;--silver:#c3cad6;--bronze:#cd7f32}
+*{box-sizing:border-box}
+html,body{margin:0;background:#05070c;color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+.tools{max-width:420px;margin:10px auto 6px;padding:0 12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:11px;color:var(--mute)}
+.tools button{background:#1b2236;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:12px;cursor:pointer}
+.app{position:relative;max-width:420px;height:min(860px,calc(100dvh - 54px));min-height:560px;margin:0 auto;border-radius:22px;overflow:hidden;background:radial-gradient(120% 70% at 50% -10%,#1f2a4d 0%,var(--bg) 60%);border:1px solid var(--line);display:flex;flex-direction:column}
+.top{padding:14px 18px 6px;display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.season{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--mute);font-weight:700}
+.until{font-size:11px;color:var(--mute);text-align:right;line-height:1.3}
+.dots{display:flex;gap:5px;justify-content:center;padding:4px 0 8px}
+.dots i{width:6px;height:6px;border-radius:3px;background:rgba(255,255,255,.2);transition:.25s}
+.dots i.on{width:20px;background:var(--text)}
+.pager{flex:1;display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.pager::-webkit-scrollbar{display:none}
+.pager.lock{overflow-x:hidden}
+.page{flex:0 0 100%;scroll-snap-align:start;overflow-y:auto;padding:6px 18px 28px;scrollbar-width:none;--a:#7aa2ff}
+.page::-webkit-scrollbar{display:none}
+.hrow{display:flex;align-items:flex-end;justify-content:space-between;gap:8px}.legend2{display:flex;flex-direction:column;gap:3px;font-size:11px;color:var(--mute);padding-bottom:6px;white-space:nowrap}.legend2 span{display:flex;align-items:center;gap:5px}.legend2 svg{width:14px;height:16px}.legend2 svg.sm{width:9px;height:10px;margin:0 2.5px}
+.kick{font-size:12px;font-weight:800;letter-spacing:.18em;text-transform:uppercase;color:var(--a)}
+h1{margin:6px 0 4px;font-size:30px;line-height:1.05;font-weight:900;letter-spacing:-.02em}
+.sub{font-size:13px;color:var(--mute);margin-bottom:16px;line-height:1.35}
+.row{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+.pos{width:18px;text-align:center;font-size:13px;font-weight:800;color:var(--mute)}
+.av{flex:none;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:16px;color:#0b0e17;border:2px solid rgba(255,255,255,.25)}
+.nm{font-size:15px;font-weight:700;min-width:0;flex:0 0 78px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row.first .nm{color:var(--a)}
+.cups{display:flex;flex-wrap:wrap;gap:2px;flex:1;min-width:0}
+.cups{align-items:center}.cups svg{width:18px;height:20px}.cups svg.sm{width:9px;height:10px}
+.pts{font-size:17px;font-weight:900;font-variant-numeric:tabular-nums;min-width:48px;text-align:right}
+.pts small{display:block;font-size:10px;font-weight:700;color:var(--mute);letter-spacing:.08em}
+.barwrap{flex:1;min-width:0}
+.bar{height:14px;border-radius:7px;background:rgba(255,255,255,.07);overflow:hidden}
+.bar>i{display:block;height:100%;width:0;border-radius:7px;background:var(--a);transition:width .9s cubic-bezier(.2,.8,.2,1)}
+.page.on .bar>i{width:var(--w)}
+.val{font-size:15px;font-weight:900;font-variant-numeric:tabular-nums;min-width:34px;text-align:right}
+.note{font-size:11px;color:var(--mute);margin-top:2px}
+.row.first .bar>i{box-shadow:0 0 14px var(--a)}
+.crown{font-size:14px;margin-left:2px}
+.two{display:flex;flex-direction:column;gap:5px}
+.two .bar{height:9px}
+.two .l{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--mute)}
+.two .l b{color:var(--text);font-variant-numeric:tabular-nums;min-width:34px;text-align:right}
+.two .l .bar{flex:1}
+.two .b2>i{background:#ff8fb1}
+.legend{display:flex;gap:14px;font-size:11px;color:var(--mute);margin:-6px 0 8px}
+.legend s{display:inline-block;width:10px;height:10px;border-radius:3px;vertical-align:-1px;margin-right:5px;text-decoration:none}
+.card{border:1px solid var(--line);background:rgba(255,255,255,.04);border-radius:16px;padding:14px;margin-bottom:12px}
+.card .rank{font-size:11px;font-weight:800;letter-spacing:.14em;color:var(--a);text-transform:uppercase}
+.vs{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:8px 0 10px;font-size:17px;font-weight:800}
+.vs .p{display:flex;align-items:center;gap:8px}
+.vs .av{width:34px;height:34px;font-size:14px}
+.split{display:flex;height:14px;border-radius:7px;overflow:hidden}
+.split i{display:block;height:100%}
+.split-l{display:flex;justify-content:space-between;font-size:12px;margin-top:6px;color:var(--mute)}
+.split-l b{color:var(--text);font-size:14px}
+.big{font-size:44px;font-weight:900;letter-spacing:-.02em;line-height:1}
+.chip{display:inline-block;font-size:11px;font-weight:700;padding:3px 8px;border-radius:999px;background:rgba(255,255,255,.08);color:var(--mute);margin:6px 6px 0 0}
+.colordot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+.veil{position:fixed;inset:0;background:rgba(5,7,12,.62);z-index:50;opacity:0;pointer-events:none;transition:opacity .3s}
+.veil.on{opacity:1;pointer-events:auto}
+.fly{position:fixed;z-index:60;pointer-events:none}
+.conf{position:fixed;z-index:70;width:8px;height:12px;pointer-events:none;border-radius:2px}
+.fadein{opacity:0;transition:opacity .8s ease}
+.fadein.show{opacity:1}
+.skiphint{position:fixed;left:0;right:0;bottom:24px;text-align:center;font-size:12px;color:var(--mute);z-index:61;opacity:0;transition:.3s;pointer-events:none}
+.skiphint.on{opacity:1}
+</style>
+</head>
+<body>
+<div class="tools">
+  <span>Maqueta con datos inventados ·</span>
+  <button id="replay">▶ Primera vez (con animación)</button>
+  <button id="again">↺ Volver a entrar (estático)</button>
+</div>
+<div class="app" id="app">
+  <div class="top">
+    <div><div class="season">Resumen de temporada</div><div style="font-weight:800;font-size:15px;margin-top:2px">Primavera 2026</div></div>
+    <div class="until">Disponible hasta el 15 ene<br>quedan 34 días</div>
+  </div>
+  <div class="dots" id="dots"></div>
+  <div class="pager" id="pager"></div>
+</div>
+<div class="veil on" id="veil"></div>
+<div class="skiphint on" id="hint">Tocá para saltar</div>
+
+<script>
+const P = [
+ {n:'Marina',c:'#f4a261'},{n:'Beto',c:'#7aa2ff'},{n:'Lucía',c:'#e76f51'},{n:'Santi',c:'#6ee7b7'},
+ {n:'Dani',c:'#c4a1ff'},{n:'Cata',c:'#ff8fb1'},{n:'Nico',c:'#ffd166'},{n:'Fede',c:'#8ad1ff'},
+ {n:'Romi',c:'#b5e48c'},{n:'Tavo',c:'#ffadad'}
+];
+const byName = n => P.find(p => p.n === n);
+const av = (p, extra='', st='') => `<div class="av" ${extra} style="background:${p.c};${st}">${p.n[0]}</div>`;
+const MEDAL = {1:'#e0bf4a',2:'#c3cad6',3:'#cd7f32'};
+const cup = (c, sm=false) => `<svg class="${sm?'sm':''}" viewBox="0 0 18 20"><path d="M4 1h10v6a5 5 0 0 1-10 0V1z" fill="${c}"/><path d="M4 2H1.5c0 3 1 5 3 5.5M14 2h2.5c0 3-1 5-3 5.5" fill="none" stroke="${c}" stroke-width="1.4"/><rect x="8" y="11" width="2" height="4" fill="${c}"/><rect x="5" y="15" width="8" height="3" rx="1" fill="${c}"/></svg>`;
+
+/* ---------- datos inventados ---------- */
+const season = [
+ ['Marina',3,0,1,74,0,1,0],['Beto',1,2,0,61,1,0,1],['Lucía',1,1,2,58,0,0,0],['Santi',0,2,1,49,0,1,1],['Dani',0,1,2,44,2,0,0],
+ ['Cata',0,0,2,37,0,0,1],['Nico',0,1,0,31,1,1,0],['Fede',0,0,1,24,0,0,0],['Romi',0,0,0,18,0,0,2],['Tavo',0,0,0,9,1,0,0]
+];
+const prode = [
+ ['Beto',2,1,0,38],['Cata',1,1,1,33],['Santi',1,0,2,29],['Marina',1,0,1,26],['Dani',0,2,0,24],
+ ['Lucía',0,1,1,19],['Nico',0,1,0,15],['Fede',0,0,1,11],['Romi',0,0,0,6]
+];
+const partic = [['Marina',12],['Beto',12],['Lucía',11],['Santi',11],['Dani',10],['Cata',9],['Nico',8],['Fede',7],['Romi',5],['Tavo',3]];
+const wr = [
+ ['Marina',16,6,41,22],['Beto',14,7,38,25],['Lucía',13,9,36,30],['Santi',12,10,34,31],['Dani',11,11,30,31],
+ ['Cata',9,10,26,29],['Nico',8,11,22,27],['Fede',6,10,17,25],['Romi',4,7,12,16],['Tavo',2,6,6,13]
+];
+const colors = [
+ ['Marina','B',9,12],['Beto','U',8,12],['Lucía','R',7,11],['Santi','G',7,11],['Dani','W',6,10],
+ ['Cata','U',5,9],['Nico','B',5,8],['Fede','R',4,7],['Romi','G',3,5],['Tavo','W',2,3]
+];
+const MC = {W:['Blanco','#f1ecc9'],U:['Azul','#4a8fe0'],B:['Negro','#8b6fae'],R:['Rojo','#e5533d'],G:['Verde','#4cae6a']};
+const abult = [['Marina','Tavo',5/6,6],['Beto','Fede',0.80,5],['Lucía','Romi',0.75,4]];
+const reñ = [['Dani','Santi',0.50,6],['Beto','Lucía',0.50,4],['Cata','Nico',0.60,5]];
+const lifegain = [['Santi',412],['Marina',388],['Lucía',351],['Beto',340],['Dani',301],['Cata',266],['Nico',229],['Fede',170],['Romi',121],['Tavo',64]];
+const largas = [
+ ['Beto','Lucía','1 h 42 min','Top 4 · Semifinal','Copa Resabios'],
+ ['Marina','Dani','1 h 31 min','Fase de grupos','Draft 7'],
+ ['Santi','Cata','1 h 24 min','Final','Draft 11'],
+ ['Nico','Fede','1 h 19 min','Desempate','Draft 4'],
+ ['Lucía','Romi','1 h 15 min','Fase de grupos','Draft 9']
+];
+
+/* ---------- componentes ---------- */
+const head = (k, t, s, right='') => `<div class="kick">${k}</div><div class="hrow"><h1>${t}</h1>${right?`<div class="legend2">${right}</div>`:''}</div>${s?`<div class="sub">${s}</div>`:'<div style="height:14px"></div>'}`;
+function cupsRow(n1,n2,n3,k1=0,k2=0,k3=0){
+  let h=''; for(let i=0;i<n1;i++)h+=cup(MEDAL[1]); for(let i=0;i<n2;i++)h+=cup(MEDAL[2]); for(let i=0;i<n3;i++)h+=cup(MEDAL[3]);
+  if(k1+k2+k3>0 && n1+n2+n3>0) h+='<span style="width:5px"></span>';
+  for(let i=0;i<k1;i++)h+=cup(MEDAL[1],true); for(let i=0;i<k2;i++)h+=cup(MEDAL[2],true); for(let i=0;i<k3;i++)h+=cup(MEDAL[3],true); return h;
+}
+function podiumTable(data, ptsLabel='ptos', intro=false){
+  const rows = data.map((r,i)=>{
+    const p = byName(r[0]);
+    const first = i===0;
+    return `<div class="row ${first?'first':''} ${intro?'fadein':''}" ${first?'id="winrow"':''}>
+      <div class="pos">${i+1}</div>${first&&intro?av(p,'id="winav"','visibility:hidden'):av(p)}
+      <div class="nm">${p.n}</div><div class="cups">${cupsRow(r[1],r[2],r[3],r[5]||0,r[6]||0,r[7]||0)}</div>
+      <div class="pts">${r[4]}<small>${ptsLabel}</small></div></div>`;
+  }).join('');
+  return rows;
+}
+function bars(data, max, fmt=v=>v, {a}={}){
+  return data.map((r,i)=>{
+    const p=byName(r[0]);
+    return `<div class="row ${i===0?'first':''}"><div class="pos">${i+1}</div>${av(p)}<div class="nm">${p.n}${i===0?'<span class="crown">👑</span>':''}</div>
+      <div class="barwrap"><div class="bar"><i style="--w:${(r[1]/max*100).toFixed(1)}%"></i></div></div><div class="val">${fmt(r[1])}</div></div>`;
+  }).join('');
+}
+const pct = v => Math.round(v*100)+'%';
+function duel(r, i, label){
+  const a=byName(r[0]), b=byName(r[1]); const pa=r[2];
+  return `<div class="card"><div class="rank">${label} ${i+1}</div>
+   <div class="vs"><div class="p">${av(a)}${a.n}</div><div style="color:var(--mute);font-size:12px">vs</div><div class="p">${b.n}${av(b)}</div></div>
+   <div class="split"><i style="width:${pa*100}%;background:${a.c}"></i><i style="width:${(1-pa)*100}%;background:${b.c}"></i></div>
+   <div class="split-l"><b>${pct(pa)}</b><span>${r[3]} enfrentamientos</span><b>${pct(1-pa)}</b></div></div>`;
+}
+
+/* ---------- páginas ---------- */
+const pages = [
+ {a:'#e0bf4a', html:()=>head('01 · Temporada','Los mejores','Copas y puntos de la temporada.',`<span>${cup(MEDAL[1])}Principal</span><span>${cup(MEDAL[1],true)}Consuelo</span>`)+`<div id="tbl1">${podiumTable(season,'ptos',true)}</div>`},
+ {a:'#7aa2ff', html:()=>head('02 · Presencia','Más drafts jugados','Participaciones en eventos oficiales (12 en total).')+bars(partic,12,v=>v)},
+ {a:'#ff8fb1', html:()=>{
+   const rows = wr.map((r,i)=>{ const p=byName(r[0]); const e=r[1]/(r[1]+r[2]), m=r[3]/(r[3]+r[4]);
+     return `<div class="row ${i===0?'first':''}"><div class="pos">${i+1}</div>${av(p)}<div class="nm">${p.n}</div>
+      <div class="barwrap two">
+        <div class="l"><div class="bar"><i style="--w:${e*100}%;background:#7aa2ff"></i></div><b>${pct(e)}</b></div>
+        <div class="l b2"><div class="bar"><i style="--w:${m*100}%"></i></div><b>${pct(m)}</b></div>
+        <div class="note">${r[1]+r[2]} enf. · ${r[3]+r[4]} partidas</div></div></div>`; }).join('');
+   return head('03 · Efectividad','Winrate','')+
+   `<div class="legend"><span><s style="background:#7aa2ff"></s>Enfrentamientos</span><span><s style="background:#ff8fb1"></s>Partidas</span></div>`+rows; }},
+ {a:'#8b6fae', html:()=>{
+   const max=12;
+   const rows = colors.map((r,i)=>{ const p=byName(r[0]); const [nm,hex]=MC[r[1]];
+     return `<div class="row ${i===0?'first':''}"><div class="pos">${i+1}</div>${av(p)}<div class="nm">${p.n}</div>
+      <div class="barwrap"><div class="bar"><i style="--w:${r[2]/max*100}%;background:${hex}"></i></div>
+      <div class="note"><span class="colordot" style="background:${hex}"></span>${nm} · ${r[2]} de ${r[3]} eventos · ${Math.round(r[2]/r[3]*100)}%</div></div><div class="val">${r[2]}</div></div>`; }).join('');
+   return head('04 · Identidad','Su color de siempre','')+rows; }},
+ {a:'#ff6b6b', html:()=>head('05 · Rivalidades','Más abultados','Los historiales más dispares. Mínimo 4 enfrentamientos entre los dos.')+abult.map((r,i)=>duel(r,i,'Nº')).join('')},
+ {a:'#6ee7b7', html:()=>head('06 · Rivalidades','Más reñidos','Los historiales más parejos.')+reñ.map((r,i)=>duel(r,i,'Nº')).join('')},
+ {a:'#ffd166', html:()=>head('07 · Falopa','Vidas ganadas','')+bars(lifegain,420,v=>v)},
+ {a:'#c4a1ff', html:()=>head('08 · Falopa','Las partidas más largas','Top 5 de la temporada.')+largas.map((r,i)=>{ const a=byName(r[0]), b=byName(r[1]);
+   return `<div class="card"><div class="rank">Nº ${i+1}</div><div class="big" style="margin:6px 0 8px">${r[2]}</div>
+   <div class="vs" style="margin:0"><div class="p">${av(a)}${a.n}</div><div style="color:var(--mute);font-size:12px">vs</div><div class="p">${b.n}${av(b)}</div></div>
+   <span class="chip">${r[3]}</span><span class="chip">${r[4]}</span></div>`; }).join('')},
+ {a:'#ff9f43', html:()=>head('09 · Prodec','Los videntes','Copas y puntos del prodec: color más pickeado y podio de cada evento.')+`<div>${podiumTable(prode,'ptos').replace(/ id="winrow"/g,'')}</div>`}
+];
+
+/* ---------- armado ---------- */
+const pager = document.getElementById('pager'), dots = document.getElementById('dots');
+pages.forEach((p,i)=>{
+  const s=document.createElement('section'); s.className='page'; s.style.setProperty('--a',p.a); s.innerHTML=p.html(); pager.appendChild(s);
+  const d=document.createElement('i'); dots.appendChild(d);
+});
+const secs=[...pager.children];
+function onPage(){
+  const i=Math.round(pager.scrollLeft/pager.clientWidth);
+  [...dots.children].forEach((d,k)=>d.classList.toggle('on',k===i));
+  secs.forEach((s,k)=>s.classList.toggle('on',k===i));
+}
+pager.addEventListener('scroll',()=>requestAnimationFrame(onPage)); onPage();
+
+/* ---------- animación de entrada (solo la primera vez) ---------- */
+const veil=document.getElementById('veil'), hint=document.getElementById('hint');
+let running=null;
+function confetti(x,y){
+  const cols=['#e0bf4a','#ff8fb1','#7aa2ff','#6ee7b7','#ffd166','#c4a1ff','#ff6b6b'];
+  for(let i=0;i<70;i++){
+    const e=document.createElement('div'); e.className='conf'; e.style.left=x+'px'; e.style.top=y+'px'; e.style.background=cols[i%cols.length];
+    document.body.appendChild(e);
+    const ang=Math.random()*Math.PI*2, v=120+Math.random()*260, dx=Math.cos(ang)*v, dy=Math.sin(ang)*v-120;
+    const a=e.animate([{transform:'translate(0,0) rotate(0)',opacity:1},{transform:`translate(${dx}px,${dy}px) rotate(${Math.random()*540}deg)`,opacity:1,offset:.45},{transform:`translate(${dx*1.2}px,${dy+420}px) rotate(${Math.random()*900}deg)`,opacity:0}],{duration:1700+Math.random()*900,easing:'cubic-bezier(.2,.7,.3,1)'});
+    a.onfinish=()=>e.remove();
+  }
+}
+function setStatic(){
+  document.querySelectorAll('#tbl1 .row').forEach(r=>{r.classList.remove('fadein','show')});
+  const w=document.getElementById('winav'); if(w) w.style.visibility='visible';
+  veil.classList.remove('on'); hint.classList.remove('on');
+}
+function playIntro(){
+  pager.scrollTo({left:0}); onPage();
+  const page=secs[0]; page.scrollTop=0;
+  const w=document.getElementById('winav'); const rest=[...document.querySelectorAll('#tbl1 .row')];
+  rest.forEach(r=>{r.classList.add('fadein'); r.classList.remove('show');});
+  w.style.visibility='hidden'; pager.classList.add('lock');
+  requestAnimationFrame(()=>{
+    const r=w.getBoundingClientRect();
+    const fly=document.createElement('div'); fly.className='fly av'; fly.textContent=w.textContent;
+    fly.style.cssText+=`left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;background:${w.style.background};font-size:16px;box-shadow:0 0 40px rgba(224,191,74,.7)`;
+    document.body.appendChild(fly); veil.classList.add('on'); hint.classList.add('on');
+    const dx=innerWidth/2-(r.left+r.width/2), dy=innerHeight/2-(r.top+r.height/2);
+    const c=`translate(${dx}px,${dy}px)`, S=3.2;
+    const anim=fly.animate([
+      {transform:`${c} scale(0) rotate(0deg)`,offset:0,easing:'cubic-bezier(.2,1.4,.4,1)'},
+      {transform:`${c} scale(${S}) rotate(0deg)`,offset:.13},
+      {transform:`${c} scale(${S}) rotate(-9deg)`,offset:.17},
+      {transform:`${c} scale(${S}) rotate(9deg)`,offset:.21},
+      {transform:`${c} scale(${S}) rotate(-9deg)`,offset:.25},
+      {transform:`${c} scale(${S}) rotate(0deg)`,offset:.26,easing:'cubic-bezier(.45,0,.55,1)'},
+      {transform:`${c} scale(${S}) rotate(720deg)`,offset:.774,easing:'cubic-bezier(.5,0,.2,1)'},
+      {transform:`translate(0,0) scale(1) rotate(720deg)`,offset:1}
+    ],{duration:3100,fill:'forwards'});
+    let done=false;
+    const finish=()=>{ if(done)return; done=true; anim.cancel(); fly.remove(); veil.classList.remove('on'); hint.classList.remove('on');
+      w.style.visibility='visible'; const rr=w.getBoundingClientRect(); confetti(rr.left+rr.width/2, rr.top+rr.height/2);
+      rest.forEach((el,i)=>setTimeout(()=>el.classList.add('show'),120+i*70));
+      pager.classList.remove('lock'); running=null; veil.onclick=null; };
+    anim.onfinish=finish; veil.onclick=finish; running=finish;
+  });
+}
+document.getElementById('replay').onclick=()=>{ if(running)running(); playIntro(); };
+document.getElementById('again').onclick=()=>{ if(running)running(); pager.scrollTo({left:0}); setStatic(); onPage(); };
+playIntro();
+</script>
+</body>
+</html>

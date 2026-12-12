@@ -180,6 +180,17 @@ export default function WorkspaceSeasonScreen({ navigation, route }: Props) {
             {achievementsUnseen ? <UnseenDot style={styles.achievementsDot} /> : null}
           </TouchableOpacity>
         </View>
+        {/* TEMPORAL: acceso de prueba solo para la organización; el botón definitivo se define después. */}
+        {isOrganizer ? (
+          <TouchableOpacity
+            style={[styles.achievementsBtn, { alignSelf: 'flex-start', marginTop: 8 }]}
+            onPress={() => navigation.navigate('SeasonRecap', { workspaceId, seasonId, preview: true })}
+            accessibilityRole="button"
+            accessibilityLabel="Resumen de temporada (vista previa)"
+          >
+            <Text style={styles.achievementsBtnText}>📊 Resumen (vista previa)</Text>
+          </TouchableOpacity>
+        ) : null}
         {season.phase === 'closed' && season.closed_forced ? (
           <Text style={styles.forcedNote}>
             Cierre forzado: incluye los podios asegurados de eventos que quedaron inconclusos.

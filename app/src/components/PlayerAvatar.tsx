@@ -308,8 +308,9 @@ export default function PlayerAvatar({
   /** Borde exterior del anillo de color (borde del SVG / fondo). */
   const outerRingOutlineRx = Math.min(rStroke + bw / 2, (outer - RING_OUTLINE_W) / 2);
 
+  // Sin participantId (avatar global) la clave es el usuario: evita mostrar la inicial mientras se vuelve a consultar.
   const _initCacheKey = !outsideEvent
-    ? avatarCacheKey(participantId, isMemberB, mirrorPid, mirrorIsB)
+    ? avatarCacheKey(participantId, isMemberB, mirrorPid, mirrorIsB) ?? `user:${userId}`
     : null;
   const _initCached = _initCacheKey != null ? avatarImageCache.get(_initCacheKey) : undefined;
 
@@ -331,7 +332,7 @@ export default function PlayerAvatar({
 
   useEffect(() => {
     let cancelled = false;
-    const key = !outsideEvent ? avatarCacheKey(participantId, isMemberB, mirrorPid, mirrorIsB) : null;
+    const key = !outsideEvent ? avatarCacheKey(participantId, isMemberB, mirrorPid, mirrorIsB) ?? `user:${userId}` : null;
     const hasCached = key != null && avatarImageCache.has(key);
     // Si va a haber transformación, se sigue viendo el sprite anterior mientras carga el nuevo (sin "?").
     const keepOld = animateMirror && !!mirrorPid && displayedRef.current != null;

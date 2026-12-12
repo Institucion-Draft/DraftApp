@@ -30,7 +30,7 @@ const db = new PGlite({extensions: {pgcrypto}});
 await db.exec(STUBS);
 await db.exec("create extension if not exists pgcrypto schema extensions;");
 for (const f of fs.readdirSync(MIG).filter((x) => /^\d{4}_.*\.sql$/.test(x)).sort()) {
-  if (/^01(49|50|51|55|56|58|59|61)_/.test(f)) continue; // snapshots de seguridad, 0155, 0156, 0158 y 0159 (se aplican más abajo) y la 0161 (cumpleaños: usa my_visible_user_ids(), que no está en las migraciones del repo; la prueba es supabase/tests/birthday-source.test.mjs): se omiten en la cadena
+  if (/^01(49|50|51|55|56|58|59|61|67|68)_/.test(f)) continue; // snapshots de seguridad, 0155, 0156, 0158 y 0159 (se aplican más abajo) y la 0161 (cumpleaños: usa my_visible_user_ids(), que no está en las migraciones del repo; la prueba es supabase/tests/birthday-source.test.mjs): se omiten en la cadena
   try { await db.exec(fs.readFileSync(path.join(MIG, f), "utf8")); } catch (e) { console.log("FALLÓ migración", f, e.message.slice(0, 200)); process.exit(2); }
 }
 // La cadena reproducida NO acepta match_type = 'tiebreak' (0016 borra un constraint con otro nombre; en la base viva está corregido): se corrige solo en esta prueba.
@@ -1013,6 +1013,21 @@ await refresh();
   await refresh();
   const rehab = await foto();
   ok(JSON.stringify(rehab) === JSON.stringify(antes), "0160: al volver a habilitarlos todo sigue igual", {antes, rehab});
+}
+
+// ---- 0167 + 0168: el empate BO2 pasa a ser un enfrentamiento jugado en las vistas de la app, y la conciliación lo cuenta de los dos lados
+{
+  console.log("\n--- 0167/0168: empates BO2");
+  const enfConc = async () => (await q(`select * from analytics_private.v_conciliacion_calc where metrica = 'enfrentamientos'`))[0];
+  const antes = await enfConc();
+  await db.exec(fs.readFileSync(MIG + "/0167_empates_bo2_en_estadisticas.sql", "utf8"));
+  await refresh();
+  const sinParcheo = await enfConc();
+  ok(Number(sinParcheo.total_app) > Number(antes.total_app) && Number(sinParcheo.total_app) > Number(sinParcheo.total_curado), "0167 sin 0168: la conciliación marca el empate como diferencia", sinParcheo);
+  await db.exec(fs.readFileSync(MIG + "/0168_conciliacion_con_empates.sql", "utf8"));
+  await refresh();
+  const conc168 = await q(`select * from analytics_private.control_conciliacion order by metrica`);
+  ok(conc168.length === 2 && conc168.every((r) => Number(r.jugadores_con_diferencia) === 0 && Number(r.total_app) === Number(r.total_curado)), "0168: conciliación sin diferencias con empates", conc168);
 }
 
 console.log(fails ? `\n${fails} FALLAS` : "\nTODO OK");

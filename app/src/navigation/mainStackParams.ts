@@ -23,6 +23,8 @@ export type MainStackParamList = {
     from?: 'Achievements' | 'EventDiary';
     eventId?: string;
   };
+  /** `preview`: solo lo respeta el servidor para la organización (temporada en curso). */
+  SeasonRecap: { workspaceId: string; seasonId: string; preview?: boolean };
   SeasonForceClose: { workspaceId: string; seasonId: string };
   PlayerPointsDetail: { userId: string; workspaceId: string; playerName?: string; seasonId?: string };
   SearchWorkspaces: undefined;
