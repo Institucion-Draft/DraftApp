@@ -254,7 +254,7 @@ export function topPlaces(rows: RecapPlaceRaw[], totalEvents: number, limit = 5)
 /** Nota al pie de cada página: la regla de conteo REAL de season_recap (0166/0169), en el orden de las páginas. */
 export const RECAP_NOTES = [
   'Cuentan: eventos oficiales no cancelados y sin 2HG; aparece quien jugó al menos uno. Copas y puntos salen de las posiciones finales, igual que en la tabla de temporada.',
-  'Cuentan: los puntos de la temporada divididos por los drafts que jugaste: eventos oficiales sin 2HG terminados o concluidos, más los que un cierre forzado dejó inconclusos pero te dieron posición.',
+  'Cuentan: los puntos de la temporada divididos por los drafts que jugaste: eventos oficiales sin 2HG terminados, concluidos o en juego con campeón ya definido, más los que un cierre forzado dejó inconclusos pero te dieron posición.',
   'Cuentan: inscripciones como jugador a eventos oficiales ya arrancados y no cancelados, concluidos o no, incluidos los 2HG.',
   'Cuentan: enfrentamientos (los empates 1-1 cuentan como no ganados) y partidas de eventos oficiales, concluidos o no, excepto 2HG. Un cruce con walkover no cuenta como enfrentamiento, pero sí las partidas que se jugaron antes. Participaciones: inscripciones a esos eventos.',
   'Cuentan: colores declarados en eventos oficiales no cancelados y sin 2HG, una vez por evento. El incoloro no cuenta.',

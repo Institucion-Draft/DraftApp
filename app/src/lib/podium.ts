@@ -1166,6 +1166,152 @@ export function computeFourthPlaceTiebreakBracket(
   return { fourthPlaceParticipantId: null, matches };
 }
 
+// ── Liberación de la fase siguiente con cruces pendientes irrelevantes (0170) ────────────────────────
+// Un pendiente es irrelevante si ningún resultado posible cambia quiénes clasifican ni quiénes quedan
+// empatados en el corte. Se enumeran TODAS las combinaciones de resultados de los pendientes (incluido el
+// marcador en partidas, que pesa en el winrate) y se ranquea cada una con los mismos criterios de siempre.
+
+export type ReleasePairing = {
+  participantAId: string;
+  participantBId: string;
+  winnerParticipantId: string | null;
+  isDraw: boolean;
+  /** Partidas oficiales ganadas por cada lado, sin walkovers. */
+  gamesA: number;
+  gamesB: number;
+};
+
+/** Tope de combinaciones a enumerar; por encima se considera que todavía hay cruces relevantes. */
+export const MAX_RELEASE_WORLDS = 20000;
+
+export type ReleaseResult =
+  | { released: false }
+  | { released: true; hasPending: boolean; qualifiedIds: string[]; tiedIds: string[] };
+
+type PendingOutcome = { winner: 'a' | 'b' | null; gamesA: number; gamesB: number };
+
+function pendingOutcomes(pr: ReleasePairing, matchFormat: string): PendingOutcome[] {
+  const out: PendingOutcome[] = [];
+  if (matchFormat === 'bo2') {
+    for (let a = pr.gamesA; a <= 2 - pr.gamesB; a++) {
+      out.push({ winner: a === 2 ? 'a' : a === 0 ? 'b' : null, gamesA: a, gamesB: 2 - a });
+    }
+    return out;
+  }
+  const need = matchFormat === 'bo1' ? 1 : 2;
+  if (pr.gamesA >= need || pr.gamesB >= need) return out;
+  for (let loser = pr.gamesB; loser < need; loser++) out.push({ winner: 'a', gamesA: need, gamesB: loser });
+  for (let loser = pr.gamesA; loser < need; loser++) out.push({ winner: 'b', gamesA: loser, gamesB: need });
+  return out;
+}
+
+/** Quiénes clasifican y quiénes empatan en el corte para un torneo dado (misma lógica que arma la fase). */
+function releaseSignature(
+  participants: { participantId: string; leftEventAt?: string | null }[],
+  pairings: ReleasePairing[],
+  matchFormat: string,
+  cutoffPosition: 0 | 3
+): { qualifiedIds: string[]; tiedIds: string[] } {
+  const bo2 = matchFormat === 'bo2';
+  const results: RoundRobinPairingResult[] = pairings.map((pr) => ({
+    participantAId: pr.participantAId,
+    participantBId: pr.participantBId,
+    winnerParticipantId: pr.winnerParticipantId,
+    isDraw: pr.isDraw,
+    pointsA: pr.winnerParticipantId === pr.participantAId ? (bo2 ? 3 : 1) : pr.isDraw && bo2 ? 1 : 0,
+    pointsB: pr.winnerParticipantId === pr.participantBId ? (bo2 ? 3 : 1) : pr.isDraw && bo2 ? 1 : 0,
+  }));
+  const inputs: RoundRobinStandingInput[] = participants.map((p) => ({
+    participantId: p.participantId,
+    leftEventAt: p.leftEventAt,
+    points: results.reduce((sum, r) => sum + pointsAwardedTo(r, p.participantId), 0),
+  }));
+  let winrates: Map<string, number> | undefined;
+  if (!bo2) {
+    winrates = new Map();
+    for (const p of participants) {
+      let won = 0;
+      let played = 0;
+      for (const pr of pairings) {
+        const isA = pr.participantAId === p.participantId;
+        if (!isA && pr.participantBId !== p.participantId) continue;
+        won += isA ? pr.gamesA : pr.gamesB;
+        played += pr.gamesA + pr.gamesB;
+      }
+      winrates.set(p.participantId, played > 0 ? won / played : 0);
+    }
+  }
+  const { standings, cutoffTieGroup } = computeFinalStandingsWithTiebreakSplit(inputs, results, cutoffPosition, winrates);
+
+  if (cutoffPosition === 0) {
+    // 1er puesto: el desempate admite como mucho 4.
+    if (cutoffTieGroup.length > 1) return { qualifiedIds: [], tiedIds: cutoffTieGroup.slice(0, 4) };
+    return { qualifiedIds: standings.slice(0, 1), tiedIds: [] };
+  }
+  if (cutoffTieGroup.length === 0) return { qualifiedIds: standings.slice(0, 4), tiedIds: [] };
+  const rest = standings.filter((pid) => !cutoffTieGroup.includes(pid)).slice(0, 3);
+  if (cutoffTieGroup.length >= 5) {
+    const direct = computeFourthPlaceTiebreakBracket(cutoffTieGroup, results, winrates).fourthPlaceParticipantId!;
+    return { qualifiedIds: [...rest, direct], tiedIds: [] };
+  }
+  return { qualifiedIds: rest, tiedIds: cutoffTieGroup };
+}
+
+/**
+ * ¿Se puede armar ya la fase que sigue al todos contra todos? `cutoffPosition` 0 = desempate de 1er puesto,
+ * 3 = top 4. Sin pendientes siempre sí. El cruce entre dos que se fueron no cuenta como pendiente.
+ */
+export function evaluatePendingRelease(
+  participants: { participantId: string; leftEventAt?: string | null }[],
+  pairings: ReleasePairing[],
+  matchFormat: string,
+  cutoffPosition: 0 | 3
+): ReleaseResult {
+  const left = new Set(participants.filter((p) => p.leftEventAt).map((p) => p.participantId));
+  const pendingIdx: number[] = [];
+  const options: PendingOutcome[][] = [];
+  let worlds = 1;
+  for (let i = 0; i < pairings.length; i++) {
+    const pr = pairings[i]!;
+    if (pr.winnerParticipantId != null || pr.isDraw) continue;
+    if (left.has(pr.participantAId) && left.has(pr.participantBId)) continue;
+    const opts = pendingOutcomes(pr, matchFormat);
+    worlds *= opts.length;
+    if (worlds === 0 || worlds > MAX_RELEASE_WORLDS) return { released: false };
+    pendingIdx.push(i);
+    options.push(opts);
+  }
+
+  const world = pairings.slice();
+  let first: { qualifiedIds: string[]; tiedIds: string[] } | null = null;
+  let firstKey = '';
+  for (let n = 0; n < worlds; n++) {
+    let rem = n;
+    for (let k = 0; k < pendingIdx.length; k++) {
+      const opts = options[k]!;
+      const o = opts[rem % opts.length]!;
+      rem = Math.floor(rem / opts.length);
+      const base = pairings[pendingIdx[k]!]!;
+      world[pendingIdx[k]!] = {
+        ...base,
+        winnerParticipantId: o.winner === 'a' ? base.participantAId : o.winner === 'b' ? base.participantBId : null,
+        isDraw: o.winner === null,
+        gamesA: o.gamesA,
+        gamesB: o.gamesB,
+      };
+    }
+    const sig = releaseSignature(participants, world, matchFormat, cutoffPosition);
+    const key = `${[...sig.qualifiedIds].sort().join(',')}|${[...sig.tiedIds].sort().join(',')}`;
+    if (first == null) {
+      first = sig;
+      firstKey = key;
+    } else if (key !== firstKey) {
+      return { released: false };
+    }
+  }
+  return { released: true, hasPending: pendingIdx.length > 0, ...first! };
+}
+
 /**
  * Orden REAL de resolución de un desempate de 4to/1er puesto ya jugado (event_tiebreak_
  * bracket_matches de un grupo group_type='fourth_place'), de mejor a peor: ganador de la final

@@ -26,7 +26,7 @@ import {
   isKnockoutCupOrigin,
   type BracketPhase,
 } from '../lib/knockoutRounds';
-import { isKnockoutBracketPairing, isKnockoutRevengePairing, resolveNextMatchType } from '../lib/matchTypeRules';
+import { isKnockoutBracketPairing, isKnockoutRevengePairing, resolveNextMatchType, type NewMatchType } from '../lib/matchTypeRules';
 import type { MainStackParamList } from '../navigation/mainStackParams';
 import type { MtgColor } from '../lib/database.types';
 import PlayerAvatar from '../components/PlayerAvatar';
@@ -1257,7 +1257,16 @@ export default function PairingDetailScreen({ route, navigation }: Props) {
     inProgressMatch?.match_type === 'tiebreak' ||
     startButtonLabel === 'Iniciar partida';
 
-  const startMatch = async () => {
+  // 0170: dos jugadores ya cruzados en el mata-mata pueden tener todavía sin jugar su cruce (irrelevante) de
+  // todos contra todos. Sigue siendo oficial y jugable: se ofrece aparte del botón del mata-mata.
+  const showPendingLeagueButton =
+    competitionFormat === 'round_robin' &&
+    isBracketGroup &&
+    isTiebreakPending &&
+    !officialResolved &&
+    !inProgressMatch;
+
+  const startMatch = async (typeOverride?: NewMatchType) => {
     if (!pairing) return;
     if (eventIsCancelled) {
       Alert.alert('Evento cancelado', 'No se pueden iniciar partidas en un evento cancelado.');
@@ -1320,7 +1329,7 @@ export default function PairingDetailScreen({ route, navigation }: Props) {
     }
 
     const nextNumber = (matches[matches.length - 1]?.match_number ?? 0) + 1;
-    const matchType = nextMatchType;
+    const matchType = typeOverride ?? nextMatchType;
     const tiebreakRound =
       matchType === 'tiebreak' ? activeTiebreakGroup?.round_number ?? 1 : undefined;
     const { data, error } = await supabase
@@ -1834,6 +1843,18 @@ export default function PairingDetailScreen({ route, navigation }: Props) {
         )}
       </View>
       )}
+
+      {showPendingLeagueButton && (isParticipant || canManageEvent) ? (
+        <View style={styles.block}>
+          <TouchableOpacity
+            style={[styles.primaryBtn, startDisabled ? styles.primaryBtnDisabled : null]}
+            disabled={startDisabled}
+            onPress={() => void startMatch('draft')}
+          >
+            <Text style={styles.primaryBtnTxt}>Iniciar partida pendiente de todos contra todos</Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
 
       <View style={styles.block}>
         <Text style={styles.blockTitle}>Venganzas</Text>

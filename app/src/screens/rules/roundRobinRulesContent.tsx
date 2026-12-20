@@ -165,6 +165,14 @@ export default function RoundRobinRulesContent() {
         falta jugar un desempate real cuando el empate cae justo sobre la frontera que define un puesto
         importante:
       </Text>
+      <Text style={rs.paragraph}>
+        No hace falta esperar a que se jueguen todos los enfrentamientos: si ningún resultado de los que faltan
+        puede cambiar quiénes clasifican ni quiénes quedan empatados, el desempate (o el top 4) se habilita
+        igual. Los enfrentamientos pendientes siguen siendo oficiales y se pueden jugar después. Si
+        con eso ya se define el campeón, el evento sigue en juego hasta que se jueguen o se dé por concluido, pero
+        ya suma puntos para la temporada y el Ranking Global según las posiciones de ese momento, que se actualizan con cada
+        enfrentamiento que se juegue.
+      </Text>
       <SituationTable />
 
       <View style={rs.sectionDivider} />

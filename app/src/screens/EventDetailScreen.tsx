@@ -373,45 +373,15 @@ export default function EventDetailScreen({ route, navigation }: Props) {
     const seen = new Set<string>();
     setParticipants(p.filter((ep) => (seen.has(ep.id) ? false : (seen.add(ep.id), true))));
 
-    if (e.status === 'playing' && e.competition_format === 'round_robin' && e.top_size === 4) {
-      const rrPairingsRes = await supabase
-        .from('pairings')
-        .select('participant_a_id, participant_b_id, official_winner_participant_id, official_draw')
-        .eq('event_id', e.id);
-      if (!rrPairingsRes.error && rrPairingsRes.data) {
-        const rrPairings = rrPairingsRes.data as {
-          participant_a_id: string;
-          participant_b_id: string;
-          official_winner_participant_id: string | null;
-          official_draw: boolean;
-        }[];
-        const isBo2 = e.match_format === 'bo2';
-        // Disparador único: fase regular 100% resuelta (0 pairings sin ganador ni empate).
-        // Sin proyecciones de "quién puede llegar todavía" — solo se arma con el torneo
-        // terminado. Los RPCs son idempotentes (no crean un segundo grupo/bracket si ya existe).
-        //
-        // Fase 2 del walkover (0082/0083): esta condición YA incluye a propósito los pairings
-        // resueltos por abandono — apply_walkover_for_participant inserta matches que disparan
-        // el mismo update_pairing_official_result que resuelve cualquier partida real, así que
-        // official_winner_participant_id queda seteado sin que este chequeo necesite saber nada
-        // de is_walkover. Si alguien se fue con pendientes contra rivales activos, el walkover
-        // los resuelve y allResolved pasa a true solo. Si AMBOS lados de un pairing se fueron
-        // (sin "el que se queda" a quien darle la victoria — ver apply_walkover_for_participant),
-        // ese pairing nunca gana official_winner_participant_id y allResolved se queda en false
-        // para siempre: el bracket de top4 no se arma hasta que alguien lo resuelva a mano —
-        // mismo criterio que adoptó compute_event_champion en 0083 (nada de "bloqueado", solo
-        // "genuinamente resuelto").
-        const allResolved =
-          rrPairings.length > 0 &&
-          rrPairings.every((pr) => pr.official_winner_participant_id != null || pr.official_draw);
-        if (allResolved) {
-          await computeAndCreateTop4Bracket(
-            e.id,
-            isBo2,
-            p.map((part) => ({ id: part.id, left_event_at: part.left_event_at }))
-          );
-        }
-      }
+    // Top 4: se arma cuando la fase regular está definida, es decir, sin pendientes o con pendientes que no
+    // pueden cambiar quiénes clasifican ni quiénes empatan (0170; computeAndCreateTop4Bracket lo evalúa y los
+    // RPCs son idempotentes). Con campeón ya definido no se arma nada más.
+    if (e.status === 'playing' && e.competition_format === 'round_robin' && e.top_size === 4 && !e.champion_user_id) {
+      await computeAndCreateTop4Bracket(
+        e.id,
+        e.match_format === 'bo2',
+        p.map((part) => ({ id: part.id, left_event_at: part.left_event_at }))
+      );
     }
 
     // Suizo (top_size=4 fijo, Fase 6.6): mismo patrón que round_robin arriba — se re-evalúa
@@ -922,6 +892,17 @@ export default function EventDetailScreen({ route, navigation }: Props) {
     // grupos es el resultado final.
     if (concludeFormat === 'zones_knockout') {
       await concludeCopa();
+      return;
+    }
+
+    // 0170: el desempate o la final ya definieron campeón y sólo quedan cruces irrelevantes: concluir respeta
+    // ese campeón en lugar de recalcularlo desde la tabla.
+    if (event.champion_decided_by === 'tiebreak' && event.champion_user_id) {
+      await patchEvent({
+        status: 'concluded',
+        event_ended_at: new Date().toISOString(),
+        champion_user_id: event.champion_user_id,
+      });
       return;
     }
 
