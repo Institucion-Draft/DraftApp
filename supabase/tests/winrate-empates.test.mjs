@@ -14,8 +14,9 @@ const exec = async (f) => {
   try { await db.exec(fs.readFileSync(path.join(MIGRATIONS_DIR, f), 'utf8')); } catch (e) { throw new Error(`Fallo ${f}: ${e.message}`); }
 };
 // Igual que docs-analytics/prueba_pglite.mjs: se omiten las que no corren en PGlite; 0167/0169 se aplican despues de cargar datos
-// (0168 necesita el esquema de analytics: se prueba en prueba_pglite.mjs).
-for (const f of listMigrations().filter((x) => !/^01(49|50|51|55|56|58|59|61|67|68|69)_/.test(x))) await exec(f);
+// (la 0171 parchea lo que dejan la 0167 y la 0169: va al final;
+// 0168 necesita el esquema de analytics: se prueba en prueba_pglite.mjs).
+for (const f of listMigrations().filter((x) => !/^01(49|50|51|55|56|58|59|61|67|68|69|71|72)_/.test(x))) await exec(f);
 await db.exec('alter table public.matches drop constraint if exists matches_type_valid;');
 
 const uuid = (n) => `${n.toString(16).padStart(8, '0')}-0000-4000-8000-000000000000`;
@@ -70,6 +71,10 @@ await exec('0167_empates_bo2_en_estadisticas.sql');
 await exec('0169_resumen_temporada_redito_y_participaciones.sql');
 await exec('0167_empates_bo2_en_estadisticas.sql'); // idempotente
 await exec('0169_resumen_temporada_redito_y_participaciones.sql');
+await exec('0171_temporada_suma_con_campeon_definido.sql');
+await exec('0171_temporada_suma_con_campeon_definido.sql'); // idempotente
+await exec('0172_ranking_global_suma_con_campeon_definido.sql');
+await exec('0172_ranking_global_suma_con_campeon_definido.sql'); // idempotente
 
 const res = await q(`select user_id, result_id, won from public.v_participant_official_results`);
 const of = (u) => { const r = res.filter((x) => x.user_id === u); return `${r.filter((x) => x.won).length}/${r.length}`; };

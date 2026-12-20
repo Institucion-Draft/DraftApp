@@ -69,6 +69,7 @@ import {
   type RoundRobinPairingResult,
 } from './podium';
 import { fetchRoundRobinGameWinrateMap } from './roundRobinGameWinrate';
+import { fetchPendingRelease } from './roundRobinRelease';
 
 /** ¿Existe alguna fila group_type='bracket' (cualquier status) para este evento? Si sí, el top4
  *  real ya se determinó una vez — ningún desempate de 4to puesto debe volver a evaluarse. */
@@ -182,6 +183,12 @@ export async function computeAndCreateTop4Bracket(
   participants: { id: string; left_event_at: string | null }[],
   options?: { minDisputeSize?: number }
 ): Promise<Top4BracketOutcome> {
+  // 0170: con cruces pendientes sólo se sigue si ninguno puede cambiar quiénes clasifican o empatan.
+  const release = await fetchPendingRelease(eventId, participants, 3);
+  if (!release.released) {
+    return 'error' in release ? { kind: 'error', message: release.error } : { kind: 'no_dispute' };
+  }
+
   const rrPairingsRes = await supabase
     .from('pairings')
     .select('participant_a_id, participant_b_id, official_winner_participant_id, official_draw')
@@ -240,12 +247,26 @@ export async function computeAndCreateTop4Bracket(
   );
 
   // cutoffPosition default (3, 0-based = 4to puesto).
-  const { standings, fourthPlaceTieGroup: rawTieGroup } = computeFinalStandingsWithTiebreakSplit(
+  const current = computeFinalStandingsWithTiebreakSplit(
     standingInputs,
     pairingResults,
     undefined,
     gameWinrateMap
   );
+  let standings = current.standings;
+  let rawTieGroup = current.fourthPlaceTieGroup;
+  // Con pendientes, los conjuntos (clasificados / empatados) son los que valen para cualquier resultado;
+  // el orden dentro de cada uno (seeds) sale de la tabla de este momento.
+  if (release.hasPending) {
+    const qualified = new Set(release.qualifiedIds);
+    const tied = new Set(release.tiedIds);
+    rawTieGroup = current.standings.filter((pid) => tied.has(pid));
+    standings = [
+      ...current.standings.filter((pid) => qualified.has(pid)),
+      ...rawTieGroup,
+      ...current.standings.filter((pid) => !qualified.has(pid) && !tied.has(pid)),
+    ];
+  }
 
   // Fase 5: completar el grupo empatado hasta minDisputeSize (si vino con menos, por una salida
   // reciente) tomando el siguiente en mérito general — standings ya trae al grupo empatado como

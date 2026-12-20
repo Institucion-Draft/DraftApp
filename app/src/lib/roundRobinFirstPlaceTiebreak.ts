@@ -27,6 +27,7 @@ import {
   type RoundRobinPairingResult,
 } from './podium';
 import { fetchRoundRobinGameWinrateMap } from './roundRobinGameWinrate';
+import { fetchPendingRelease } from './roundRobinRelease';
 
 export type FirstPlaceTiebreakOutcome =
   | { kind: 'no_dispute' }
@@ -39,6 +40,12 @@ export async function computeAndCreateFirstPlaceTiebreakGroup(
   isBo2: boolean,
   participants: { id: string; left_event_at: string | null }[]
 ): Promise<FirstPlaceTiebreakOutcome> {
+  // 0170: con cruces pendientes sólo se sigue si ninguno puede cambiar quién desempata (o quién gana).
+  const release = await fetchPendingRelease(eventId, participants, 0);
+  if (!release.released) {
+    return 'error' in release ? { kind: 'error', message: release.error } : { kind: 'no_dispute' };
+  }
+
   const rrPairingsRes = await supabase
     .from('pairings')
     .select('participant_a_id, participant_b_id, official_winner_participant_id, official_draw')
