@@ -35,26 +35,29 @@ export type FirstPlaceTiebreakOutcome =
   | { kind: 'group_created'; tiedParticipantIds: string[] }
   | { kind: 'error'; message: string };
 
-export async function computeAndCreateFirstPlaceTiebreakGroup(
+/**
+ * Orden de la tabla con el 1er puesto como corte: el mismo criterio para sembrar el desempate y para
+ * "Dar por concluido" (concludeRoundRobin.ts). `cutoffTieGroup` son los empatados en el 1er puesto, ya sembrados.
+ */
+export async function computeFirstPlaceStanding(
   eventId: string,
   isBo2: boolean,
   participants: { id: string; left_event_at: string | null }[]
-): Promise<FirstPlaceTiebreakOutcome> {
-  // 0170: con cruces pendientes sólo se sigue si ninguno puede cambiar quién desempata (o quién gana).
-  const release = await fetchPendingRelease(eventId, participants, 0);
-  if (!release.released) {
-    return 'error' in release ? { kind: 'error', message: release.error } : { kind: 'no_dispute' };
-  }
-
+): Promise<
+  | { error: string }
+  | {
+      standings: string[];
+      cutoffTieGroup: string[];
+      pairingResults: RoundRobinPairingResult[];
+      gameWinrateMap: Map<string, number> | undefined;
+    }
+> {
   const rrPairingsRes = await supabase
     .from('pairings')
     .select('participant_a_id, participant_b_id, official_winner_participant_id, official_draw')
     .eq('event_id', eventId);
   if (rrPairingsRes.error || !rrPairingsRes.data) {
-    return {
-      kind: 'error',
-      message: rrPairingsRes.error?.message ?? 'No se pudieron cargar los enfrentamientos.',
-    };
+    return { error: rrPairingsRes.error?.message ?? 'No se pudieron cargar los enfrentamientos.' };
   }
   const rrPairings = rrPairingsRes.data as {
     participant_a_id: string;
@@ -112,6 +115,24 @@ export async function computeAndCreateFirstPlaceTiebreakGroup(
     0,
     gameWinrateMap
   );
+
+  return { standings, cutoffTieGroup, pairingResults, gameWinrateMap };
+}
+
+export async function computeAndCreateFirstPlaceTiebreakGroup(
+  eventId: string,
+  isBo2: boolean,
+  participants: { id: string; left_event_at: string | null }[]
+): Promise<FirstPlaceTiebreakOutcome> {
+  // 0170: con cruces pendientes sólo se sigue si ninguno puede cambiar quién desempata (o quién gana).
+  const release = await fetchPendingRelease(eventId, participants, 0);
+  if (!release.released) {
+    return 'error' in release ? { kind: 'error', message: release.error } : { kind: 'no_dispute' };
+  }
+
+  const standing = await computeFirstPlaceStanding(eventId, isBo2, participants);
+  if ('error' in standing) return { kind: 'error', message: standing.error };
+  const { standings, cutoffTieGroup, pairingResults, gameWinrateMap } = standing;
 
   if (standings.length === 0) {
     // Nadie elegible (por ejemplo, todos los que quedaban activos se fueron también).

@@ -998,7 +998,9 @@ export default function PlayerProfileInEventScreen({ route, navigation }: Props)
       const fpBmRes = await supabase
         .from('event_tiebreak_bracket_matches')
         .select('id, bracket_phase, pairing_id, participant_a_id, participant_b_id, winner_participant_id')
-        .eq('group_id', fpGroupRes.data.id);
+        .eq('group_id', fpGroupRes.data.id)
+        // 0174: los cruces que "Dar por concluido" resolvió por siembra no se jugaron.
+        .eq('is_simulated', false);
       const fpBmRows = (fpBmRes.data ?? []) as BracketBmRow[];
       const isFpMember = fpBmRows.some(
         (bm) => bm.participant_a_id === participantId || bm.participant_b_id === participantId

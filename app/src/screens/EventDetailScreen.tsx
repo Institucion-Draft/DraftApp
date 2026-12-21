@@ -42,7 +42,7 @@ import {
   type PairingSummary,
 } from '../lib/tiebreakLeaders';
 import { generateEventPairings } from '../lib/generateEventPairings';
-import { pickBo2ManualChampion } from '../lib/podium';
+import { concludeRoundRobin } from '../lib/concludeRoundRobin';
 import { computeAndCreateFirstPlaceTiebreakGroup } from '../lib/roundRobinFirstPlaceTiebreak';
 import { computeAndCreateTop4Bracket } from '../lib/roundRobinTop4Bracket';
 import { computeAndCreateSwissTop4Bracket } from '../lib/swissTop4Bracket';
@@ -906,6 +906,30 @@ export default function EventDetailScreen({ route, navigation }: Props) {
       return;
     }
 
+    // Todos contra todos sin top (0174): mismo criterio que la tabla y la siembra del desempate.
+    if (concludeFormat === 'round_robin' && event.top_size == null) {
+      // Campeón ya definido (p. ej. líder inalcanzable con cruces sin jugar): se respeta.
+      let championUserId = event.champion_user_id;
+      if (!championUserId) {
+        const outcome = await concludeRoundRobin(event.id, event.match_format === 'bo2', participants);
+        if (outcome.kind === 'error') {
+          Alert.alert(outcome.title, outcome.message);
+          return;
+        }
+        if (outcome.kind === 'concluded') {
+          await load();
+          return;
+        }
+        championUserId = outcome.championUserId;
+      }
+      await patchEvent({
+        status: 'concluded',
+        event_ended_at: new Date().toISOString(),
+        champion_user_id: championUserId,
+      });
+      return;
+    }
+
     // Fetch pairings with participant sides
     const pairingsRes = await supabase
       .from('pairings')
@@ -955,10 +979,7 @@ export default function EventDetailScreen({ route, navigation }: Props) {
       matchesWon: number;
       matchesCompleted: number;
       opponentIds: string[];
-      /** Puntos de tabla BO2 (3 ganado, 1 empate, 0 perdido). Solo se usa en round_robin BO2. */
-      points: number;
     };
-    const isRoundRobinBo2 = event.competition_format === 'round_robin' && event.match_format === 'bo2';
 
     const statsMap = new Map<string, Stats>();
     for (const p of participants) {
@@ -970,21 +991,17 @@ export default function EventDetailScreen({ route, navigation }: Props) {
         matchesWon: 0,
         matchesCompleted: 0,
         opponentIds: [],
-        points: 0,
       });
     }
 
     for (const pr of pairings) {
-      const isDraw = isRoundRobinBo2 && pr.official_winner_participant_id == null && pr.official_draw === true;
-      // BO2: el empate 1-1 también es un enfrentamiento resuelto (cuenta como completado).
-      const hasWinner = pr.official_winner_participant_id != null || isDraw;
+      const hasWinner = pr.official_winner_participant_id != null;
       const aStats = statsMap.get(pr.participant_a_id);
       const bStats = statsMap.get(pr.participant_b_id);
       if (aStats) {
         if (hasWinner) {
           aStats.bo3Completed += 1;
           if (pr.official_winner_participant_id === pr.participant_a_id) aStats.bo3Won += 1;
-          aStats.points += isDraw ? 1 : pr.official_winner_participant_id === pr.participant_a_id ? 3 : 0;
         }
         aStats.opponentIds.push(pr.participant_b_id);
       }
@@ -992,7 +1009,6 @@ export default function EventDetailScreen({ route, navigation }: Props) {
         if (hasWinner) {
           bStats.bo3Completed += 1;
           if (pr.official_winner_participant_id === pr.participant_b_id) bStats.bo3Won += 1;
-          bStats.points += isDraw ? 1 : pr.official_winner_participant_id === pr.participant_b_id ? 3 : 0;
         }
         bStats.opponentIds.push(pr.participant_a_id);
       }
@@ -1022,22 +1038,6 @@ export default function EventDetailScreen({ route, navigation }: Props) {
 
     if (eligible.length === 0) {
       Alert.alert('Sin datos suficientes', 'Ningún jugador tiene enfrentamientos suficientes para armar el podio.');
-      return;
-    }
-
-    // round_robin BO2: el campeón sale de los puntos de tabla (3/1/0), igual que Standings; un
-    // empate en puntos por el 1° no se resuelve acá (mismo aviso que el resto de los formatos).
-    if (isRoundRobinBo2) {
-      const pick = pickBo2ManualChampion(eligible);
-      if (pick.status === 'tie') {
-        Alert.alert('Empate máximo por el primer lugar', 'No se puede determinar un campeón.');
-        return;
-      }
-      await patchEvent({
-        status: 'concluded',
-        event_ended_at: new Date().toISOString(),
-        champion_user_id: pick.userId,
-      });
       return;
     }
 
@@ -2266,7 +2266,7 @@ export default function EventDetailScreen({ route, navigation }: Props) {
             onPress={() =>
               Alert.alert(
                 'Dar por concluido',
-                '¿Dar por concluido el evento? Se armará el podio con los resultados parciales.',
+                '¿Dar por concluido el evento? Se armará el podio con los resultados parciales, en el orden de la tabla de posiciones. Si hay empate en el 1er puesto, se reparte como si en el desempate ganara siempre el mejor ubicado. No se puede deshacer.',
                 [
                   { text: 'Volver', style: 'cancel' },
                   { text: 'Concluir', style: 'destructive', onPress: () => void concludeEvent() },

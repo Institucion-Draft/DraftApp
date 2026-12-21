@@ -174,6 +174,13 @@ export default function RoundRobinRulesContent() {
         enfrentamiento que se juegue.
       </Text>
       <SituationTable />
+      <Text style={rs.paragraph}>
+        Sin top, "Dar por concluido" usa el mismo criterio que la tabla (el de la sección 3): el campeón es el
+        primero de la tabla y ya no puede quedar trabado por un empate. Si hay empate en el 1er puesto, las
+        posiciones y las copas se reparten igual que si se jugara el desempate completo y en cada cruce ganara el
+        mejor ubicado: el 1° es campeón, el 2° queda segundo y, si eran 4, el 3° y el 4° comparten el tercer
+        puesto.
+      </Text>
 
       <View style={rs.sectionDivider} />
 

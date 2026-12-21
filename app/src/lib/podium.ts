@@ -1372,21 +1372,6 @@ export function resolveFourthPlaceDisputeOrder(
   return order;
 }
 
-/**
- * Cierre manual del organizador en round_robin BO2: el campeón es el de más puntos de tabla
- * (3 ganado, 1 empate, 0 perdido), sin desempate acá — un empate exacto por el 1° devuelve 'tie'
- * y el caller avisa que no se puede determinar un campeón. `players` ya viene filtrado por
- * elegibilidad (enfrentamientos resueltos mínimos).
- */
-export function pickBo2ManualChampion(
-  players: { userId: string; points: number }[]
-): { status: 'ok'; userId: string } | { status: 'tie' } {
-  let top = -Infinity;
-  for (const p of players) top = Math.max(top, p.points);
-  const leaders = players.filter((p) => p.points === top);
-  return leaders.length === 1 ? { status: 'ok', userId: leaders[0]!.userId } : { status: 'tie' };
-}
-
 export function computePodium(
   participants: PodiumPlayer[],
   pairingsRemaining: PairingRemain[],
