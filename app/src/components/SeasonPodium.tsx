@@ -60,7 +60,8 @@ export default function SeasonPodium({ steps, onPressPlayer }: Props) {
                 accessibilityRole={onPressPlayer ? 'button' : undefined}
                 accessibilityLabel={`${rank}° puesto: ${p.name}`}
               >
-                <PlayerAvatar userId={p.userId} size={size} withColorBorder={false} outsideEvent />
+                {/* Sin participantId ni outsideEvent (que fuerza la inicial): avatar global, como en el podio de sede. */}
+                <PlayerAvatar userId={p.userId} size={size} withColorBorder={false} />
               </TouchableOpacity>
             ))}
           </View>

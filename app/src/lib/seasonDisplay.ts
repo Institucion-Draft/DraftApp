@@ -115,3 +115,10 @@ export function activeSeasonSubtitle(endsAt: string | null, now = Date.now()): s
   if (left < 0 || left > SEASON_CLOSING_NOTICE_DAYS) return 'En curso';
   return `En curso · cierra ${left === 0 ? 'hoy' : left === 1 ? 'mañana' : `en ${left} días`}`;
 }
+
+/** Primavera 2026, la primera temporada con logros (misma fecha en que arranca achievement_window(), 0121). */
+const FIRST_ACHIEVEMENTS_SEASON_START = '2026-09-21T00:00:00-03:00';
+
+export function seasonHasAchievements(startsAt: string): boolean {
+  return new Date(startsAt).getTime() >= new Date(FIRST_ACHIEVEMENTS_SEASON_START).getTime();
+}
