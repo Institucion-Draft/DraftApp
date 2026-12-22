@@ -24,6 +24,7 @@ import {
   type RankingStatsRow,
 } from '../lib/ranking';
 import { computeSeasonPodium } from '../lib/seasonPodium';
+import { seasonHasAchievements } from '../lib/seasonDisplay';
 import {
   SEASON_COLUMNS,
   closeSeasonIfReady,
@@ -170,15 +171,17 @@ export default function WorkspaceSeasonScreen({ navigation, route }: Props) {
             <Text style={styles.title}>{season.name}</Text>
             <Text style={styles.subtitle}>{phaseSubtitle(season)}</Text>
           </View>
-          <TouchableOpacity
-            style={styles.achievementsBtn}
-            onPress={() => navigation.navigate('Achievements', { workspaceId, seasonId })}
-            accessibilityRole="button"
-            accessibilityLabel={achievementsUnseen ? 'Logros, hay novedades sin ver' : 'Logros'}
-          >
-            <Text style={styles.achievementsBtnText}>🎯 Logros</Text>
-            {achievementsUnseen ? <UnseenDot style={styles.achievementsDot} /> : null}
-          </TouchableOpacity>
+          {seasonHasAchievements(season.starts_at) ? (
+            <TouchableOpacity
+              style={styles.achievementsBtn}
+              onPress={() => navigation.navigate('Achievements', { workspaceId, seasonId })}
+              accessibilityRole="button"
+              accessibilityLabel={achievementsUnseen ? 'Logros, hay novedades sin ver' : 'Logros'}
+            >
+              <Text style={styles.achievementsBtnText}>🎯 Logros</Text>
+              {achievementsUnseen ? <UnseenDot style={styles.achievementsDot} /> : null}
+            </TouchableOpacity>
+          ) : null}
         </View>
         {/* TEMPORAL: acceso de prueba solo para la organización; el botón definitivo se define después. */}
         {isOrganizer ? (
@@ -200,7 +203,6 @@ export default function WorkspaceSeasonScreen({ navigation, route }: Props) {
 
       {season.phase === 'closed' && podiumVisible ? (
         <View>
-          <Text style={styles.sectionLabel}>Podio de la temporada</Text>
           <SeasonPodium
             steps={podiumSteps}
             onPressPlayer={(p) =>
@@ -238,7 +240,6 @@ export default function WorkspaceSeasonScreen({ navigation, route }: Props) {
         </View>
       ) : null}
 
-      {season.phase === 'closed' && podiumVisible ? <Text style={styles.sectionLabel}>Tabla completa</Text> : null}
     </View>
   );
 
@@ -290,7 +291,6 @@ const createStyles = (c: ThemeColors) =>
     title: { fontSize: 22, fontWeight: '800', color: c.text },
     subtitle: { fontSize: 13, color: c.textSecondary, marginTop: 2 },
     forcedNote: { fontSize: 12, color: c.status.warning.text, marginTop: 6, lineHeight: 17 },
-    sectionLabel: { fontSize: 13, fontWeight: '700', color: c.textSecondary, textTransform: 'uppercase', marginBottom: 10 },
     blockedCard: {
       backgroundColor: c.status.warning.subtle,
       borderWidth: 1,

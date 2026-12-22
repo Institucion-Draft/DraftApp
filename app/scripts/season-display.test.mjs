@@ -1,7 +1,7 @@
 // node app/scripts/season-display.test.mjs
 import { seasonAccentColor, SEASON_BUTTON_COLORS } from '../src/lib/seasonColors.ts';
 import { lightColors, darkColors } from '../src/theme/palette.ts';
-import { activeSeasonSubtitle, groupEventsBySeason, previousSeasonToHighlight, seasonStatus } from '../src/lib/seasonDisplay.ts';
+import { activeSeasonSubtitle, seasonHasAchievements, groupEventsBySeason, previousSeasonToHighlight, seasonStatus } from '../src/lib/seasonDisplay.ts';
 
 let fails = 0;
 const ok = (c, m) => { if (!c) fails += 1; console.log((c ? 'OK   ' : 'FAIL ') + m); };
@@ -82,6 +82,9 @@ ok(sub('2027-02-26T12:00:00Z') === 'En curso · cierra en 21 días', 'faltan 21 
 ok(sub('2027-03-18T12:00:00Z') === 'En curso · cierra mañana', 'víspera del último día');
 ok(sub('2027-03-20T02:00:00Z') === 'En curso · cierra hoy', 'último día a las 23:00 de Buenos Aires');
 ok(activeSeasonSubtitle(null) === 'En curso', 'sin fecha de fin');
+
+ok(!seasonHasAchievements('2026-03-21T03:00:00+00:00') && !seasonHasAchievements('2026-06-21T03:00:00+00:00'), 'Otoño e Invierno 2026: sin logros');
+ok(seasonHasAchievements('2026-09-21T03:00:00+00:00') && seasonHasAchievements('2026-12-21T03:00:00+00:00'), 'desde Primavera 2026: con logros');
 
 console.log(fails ? `\n${fails} FALLAS` : '\nTodo OK');
 process.exit(fails ? 1 : 0);
