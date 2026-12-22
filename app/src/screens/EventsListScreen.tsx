@@ -3,7 +3,7 @@ import {
   View,
   Text,
   StyleSheet,
-  FlatList,
+  SectionList,
   TouchableOpacity,
   RefreshControl,
   ActivityIndicator,
@@ -12,14 +12,19 @@ import {
   Alert,
 } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { useFonts } from 'expo-font';
+import { BricolageGrotesque_700Bold } from '@expo-google-fonts/bricolage-grotesque/700Bold';
 import { useFocusEffect } from '@react-navigation/native';
 import { supabase } from '../lib/supabase';
 import type { MainStackParamList } from '../navigation/mainStackParams';
 import type { EventType, EventStatus } from '../lib/database.types';
 import { avatarPublicUrl, defaultAvatarPublicUrl } from '../lib/avatarUrl';
 import { getEventStatusLabel } from '../lib/labels';
+import { groupEventsBySeason, type CalendarEntry } from '../lib/seasonDisplay';
+import { seasonAccentColor } from '../lib/seasonColors';
 import { formatEventMode } from '../lib/eventMode';
 import { hierarchicalHeaderBack } from '../navigation/hierarchicalBack';
+import SeasonMedallion from '../components/SeasonMedallion';
 import { useTheme, useThemedStyles } from '../theme';
 import type { ThemeColors } from '../theme';
 
@@ -28,8 +33,8 @@ type Props = NativeStackScreenProps<MainStackParamList, 'EventsList'>;
 type EventRow = {
   id: string;
   name: string;
-  avatar_path: string | null;
   scheduled_for: string;
+  draft_started_at: string | null;
   status: EventStatus;
   event_type: EventType;
   competition_format: string | null;
@@ -48,7 +53,9 @@ function relationOne<T>(rel: T | T[] | null | undefined): T | null {
 }
 
 export default function EventsListScreen({ navigation, route }: Props) {
-  const { colors } = useTheme();
+  const { colors, mode } = useTheme();
+  // Si la fuente tarda o falla, los títulos quedan en la del sistema: no se bloquea la pantalla.
+  const [titleFontLoaded] = useFonts({ BricolageGrotesque_700Bold });
   const styles = useThemedStyles(createStyles);
   const { workspaceId } = route.params;
   useLayoutEffect(() => {
@@ -57,6 +64,7 @@ export default function EventsListScreen({ navigation, route }: Props) {
     });
   }, [navigation, workspaceId]);
   const [items, setItems] = useState<EventRow[]>([]);
+  const [calendar, setCalendar] = useState<CalendarEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [cubeMap, setCubeMap] = useState<Record<string, string>>({});
@@ -78,16 +86,18 @@ export default function EventsListScreen({ navigation, route }: Props) {
   }, [pulse]);
 
   const load = useCallback(async () => {
-    const [eventsRes, cubesRes, venuesRes] = await Promise.all([
+    const [eventsRes, cubesRes, venuesRes, calendarRes] = await Promise.all([
       supabase
         .from('draft_events')
-        .select('id, name, avatar_path, scheduled_for, status, event_type, competition_format, match_format, top_size, topcut_format, cube_id, venue_id, champion_user_id, has_shiny_participant')
+        .select('id, name, scheduled_for, draft_started_at, status, event_type, competition_format, match_format, top_size, topcut_format, cube_id, venue_id, champion_user_id, has_shiny_participant')
         .eq('workspace_id', workspaceId)
         .is('deleted_at', null)
         .order('scheduled_for', { ascending: false }),
       supabase.from('cubes').select('id, name').eq('workspace_id', workspaceId),
       supabase.from('venues').select('id, name').eq('workspace_id', workspaceId),
+      supabase.from('season_calendar').select('starts_at, name, kind'),
     ]);
+    setCalendar((calendarRes.data ?? []) as CalendarEntry[]);
 
     if (eventsRes.error) {
       Alert.alert('Error', 'No se pudieron cargar los eventos.');
@@ -317,16 +327,46 @@ export default function EventsListScreen({ navigation, route }: Props) {
     );
   }
 
+  // Sin calendario (falló la consulta) se muestra la lista corrida: no se puede saber la temporada de cada evento.
+  const sections =
+    calendar.length > 0
+      ? groupEventsBySeason(items, calendar)
+      : items.length > 0
+        ? [{ key: 'all', title: '', kind: null, period: null, data: items }]
+        : [];
+
   return (
     <View style={styles.container}>
-      <FlatList
-        data={items}
+      <SectionList
+        sections={sections}
+        stickySectionHeadersEnabled={false}
+        renderSectionHeader={({ section }) =>
+          section.title ? (
+            <View style={section.key !== sections[0]?.key && styles.seasonGap}>
+              <View style={[styles.seasonBar, styles.seasonHeader, { borderLeftColor: seasonAccentColor(section.kind, mode) }]}>
+                <View style={styles.seasonTitleRow}>
+                  <Text style={[styles.seasonTitle, { color: seasonAccentColor(section.kind, mode) }]} accessibilityRole="header">
+                    {section.title}
+                  </Text>
+                  {/* La línea remata en el círculo: mismo color y sin espacio entre ambos. 73 = 45% de opacidad. */}
+                  <View style={styles.seasonRuleWrap}>
+                    <View style={[styles.seasonRule, { backgroundColor: `${seasonAccentColor(section.kind, mode)}73` }]} />
+                    <SeasonMedallion kind={section.kind} borderColor={`${seasonAccentColor(section.kind, mode)}73`} />
+                  </View>
+                </View>
+                <Text style={styles.seasonMeta}>
+                  {section.period ? `${section.period} · ` : ''}
+                  {section.data.length} {section.data.length === 1 ? 'evento' : 'eventos'}
+                </Text>
+              </View>
+            </View>
+          ) : null
+        }
         keyExtractor={(it) => it.id}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         contentContainerStyle={items.length === 0 ? styles.emptyWrap : styles.listWrap}
         ListEmptyComponent={<Text style={styles.empty}>No hay eventos todavía.</Text>}
-        renderItem={({ item }) => {
-          const avatar = avatarPublicUrl(item.avatar_path);
+        renderItem={({ item, index, section }) => {
           const when = new Date(item.scheduled_for);
           const cdown = countdown(item.scheduled_for);
           const champUri = item.champion_user_id ? championAvatars[item.id] : null;
@@ -334,95 +374,98 @@ export default function EventsListScreen({ navigation, route }: Props) {
           const champMemberBUri = item.event_type === 'two_headed_giant' ? (championMemberBAvatars[item.id] ?? null) : null;
           const showShinyCup =
             (item.status === 'completed' || item.status === 'concluded') && item.has_shiny_participant && !!champUri;
+          // La barra de la estación se arma por filas: cada una dibuja su tramo, incluido el espacio hasta la siguiente.
+          const barStyle = section.title
+            ? [
+                styles.seasonBar,
+                { borderLeftColor: seasonAccentColor(section.kind, mode) },
+                index < section.data.length - 1 && styles.seasonBarSpacing,
+              ]
+            : styles.seasonBarSpacing;
           return (
-            <TouchableOpacity style={styles.card} onPress={() => navigation.navigate('EventDetail', { eventId: item.id, workspaceId })}>
-              <View style={styles.row}>
-                {avatar ? (
-                  <Image source={{ uri: avatar }} style={styles.avatar} />
-                ) : (
-                  <View style={[styles.avatar, styles.avatarPh]}>
-                    <Text style={styles.avatarTxt}>{item.name.slice(0, 1).toUpperCase()}</Text>
+            <View style={barStyle}>
+              <TouchableOpacity style={styles.card} onPress={() => navigation.navigate('EventDetail', { eventId: item.id, workspaceId })}>
+                <View style={styles.row}>
+                  <View style={styles.body}>
+                    <Text style={[styles.name, titleFontLoaded && styles.nameFont]}>{item.name}</Text>
+                    <Text style={styles.meta}>
+                      {when.toLocaleString('es-AR', {
+                        day: '2-digit',
+                        month: 'short',
+                        year: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </Text>
+                    <Text style={styles.meta}>Estado: {getEventStatusLabel(item.status)}</Text>
+                    <Text style={styles.meta}>
+                      Modalidad:{' '}
+                      {formatEventMode(item.event_type, item.competition_format, item.top_size, item.match_format, item.topcut_format) || '—'}
+                    </Text>
+                    <Text style={styles.meta}>Cubo: {item.cube_id ? cubeMap[item.cube_id] ?? '—' : 'Sin definir'}</Text>
+                    <Text style={styles.meta}>Sede: {item.venue_id ? venueMap[item.venue_id] ?? '—' : 'Sin definir'}</Text>
+                    <Text style={styles.meta}>Participantes: {(participantCounts[item.id] ?? 0) * (item.event_type === 'two_headed_giant' ? 2 : 1)}</Text>
+                    {isToday(item.scheduled_for) ? (
+                      <Animated.View style={[styles.todayBadge, { opacity: pulse }]}>
+                        <Text style={styles.todayBadgeTxt}>ES HOY!</Text>
+                      </Animated.View>
+                    ) : cdown ? (
+                      <Text style={styles.countdown}>Faltan {cdown}</Text>
+                    ) : null}
                   </View>
-                )}
-                <View style={styles.body}>
-                  <Text style={styles.name}>{item.name}</Text>
-                  <Text style={styles.meta}>
-                    {when.toLocaleString('es-AR', {
-                      day: '2-digit',
-                      month: 'short',
-                      year: 'numeric',
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
-                  </Text>
-                  <Text style={styles.meta}>Estado: {getEventStatusLabel(item.status)}</Text>
-                  <Text style={styles.meta}>
-                    Modalidad:{' '}
-                    {formatEventMode(item.event_type, item.competition_format, item.top_size, item.match_format, item.topcut_format) || '—'}
-                  </Text>
-                  <Text style={styles.meta}>Cubo: {item.cube_id ? cubeMap[item.cube_id] ?? '—' : 'Sin definir'}</Text>
-                  <Text style={styles.meta}>Sede: {item.venue_id ? venueMap[item.venue_id] ?? '—' : 'Sin definir'}</Text>
-                  <Text style={styles.meta}>Participantes: {(participantCounts[item.id] ?? 0) * (item.event_type === 'two_headed_giant' ? 2 : 1)}</Text>
-                  {isToday(item.scheduled_for) ? (
-                    <Animated.View style={[styles.todayBadge, { opacity: pulse }]}>
-                      <Text style={styles.todayBadgeTxt}>ES HOY!</Text>
-                    </Animated.View>
-                  ) : cdown ? (
-                    <Text style={styles.countdown}>Faltan {cdown}</Text>
-                  ) : null}
-                </View>
-                {item.champion_user_id ? (
-                  <View style={styles.champCol}>
-                    {champUri ? (
-                      champMemberBUri ? (
-                        <View style={styles.champAvatarWrap2HG}>
-                          {showShinyCup ? (
-                            <View style={styles.shinyCupMark} accessibilityLabel="Copa Shiny">
-                              <Text style={styles.shinyCupMarkTxt}>✨</Text>
+                  {item.champion_user_id ? (
+                    <View style={styles.champCol}>
+                      {champUri ? (
+                        champMemberBUri ? (
+                          <View style={styles.champAvatarWrap2HG}>
+                            {showShinyCup ? (
+                              <View style={styles.shinyCupMark} accessibilityLabel="Copa Shiny">
+                                <Text style={styles.shinyCupMarkTxt}>✨</Text>
+                              </View>
+                            ) : null}
+                            <View>
+                              <Image
+                                source={{ uri: champUri }}
+                                style={[styles.champAvatarSmall, showShinyCup && styles.champAvatarShinyRing]}
+                              />
+                              <View style={styles.champBadgeSmall}>
+                                <Text style={styles.champBadgeSmallText}>C</Text>
+                              </View>
                             </View>
-                          ) : null}
-                          <View>
+                            <View style={{ marginLeft: 2 }}>
+                              <Image source={{ uri: champMemberBUri }} style={styles.champAvatarSmall} />
+                              <View style={styles.champBadgeSmall}>
+                                <Text style={styles.champBadgeSmallText}>C</Text>
+                              </View>
+                            </View>
+                          </View>
+                        ) : (
+                          <View style={styles.champAvatarWrap}>
                             <Image
                               source={{ uri: champUri }}
-                              style={[styles.champAvatarSmall, showShinyCup && styles.champAvatarShinyRing]}
+                              style={[styles.champAvatar, showShinyCup && styles.champAvatarShinyRing]}
                             />
-                            <View style={styles.champBadgeSmall}>
-                              <Text style={styles.champBadgeSmallText}>C</Text>
+                            {showShinyCup ? (
+                              <View style={styles.shinyCupMark} accessibilityLabel="Copa Shiny">
+                                <Text style={styles.shinyCupMarkTxt}>✨</Text>
+                              </View>
+                            ) : null}
+                            <View style={styles.champBadge}>
+                              <Text style={styles.champBadgeText}>C</Text>
                             </View>
                           </View>
-                          <View style={{ marginLeft: 2 }}>
-                            <Image source={{ uri: champMemberBUri }} style={styles.champAvatarSmall} />
-                            <View style={styles.champBadgeSmall}>
-                              <Text style={styles.champBadgeSmallText}>C</Text>
-                            </View>
-                          </View>
-                        </View>
-                      ) : (
-                        <View style={styles.champAvatarWrap}>
-                          <Image
-                            source={{ uri: champUri }}
-                            style={[styles.champAvatar, showShinyCup && styles.champAvatarShinyRing]}
-                          />
-                          {showShinyCup ? (
-                            <View style={styles.shinyCupMark} accessibilityLabel="Copa Shiny">
-                              <Text style={styles.shinyCupMarkTxt}>✨</Text>
-                            </View>
-                          ) : null}
-                          <View style={styles.champBadge}>
-                            <Text style={styles.champBadgeText}>C</Text>
-                          </View>
-                        </View>
-                      )
-                    ) : null}
-                    {champName ? (
-                      <Text style={styles.champName} numberOfLines={1}>
-                        {champName}
-                      </Text>
-                    ) : null}
-                  </View>
-                ) : null}
-              </View>
-            </TouchableOpacity>
+                        )
+                      ) : null}
+                      {champName ? (
+                        <Text style={styles.champName} numberOfLines={1}>
+                          {champName}
+                        </Text>
+                      ) : null}
+                    </View>
+                  ) : null}
+                </View>
+              </TouchableOpacity>
+            </View>
           );
         }}
       />
@@ -437,20 +480,32 @@ const createStyles = (c: ThemeColors) =>
     listWrap: { padding: 16, paddingBottom: 32 },
     emptyWrap: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', padding: 24 },
     empty: { color: c.textSecondary, fontSize: 15 },
+    seasonBar: { borderLeftWidth: 3, paddingLeft: 10 },
+    seasonBarSpacing: { paddingBottom: 10 },
+    seasonHeader: { paddingBottom: 10 },
+    seasonGap: { marginTop: 22 },
+    seasonTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    seasonTitle: {
+      fontSize: 12,
+      fontWeight: '800',
+      letterSpacing: 1.2,
+      textTransform: 'uppercase',
+    },
+    seasonRuleWrap: { flex: 1, flexDirection: 'row', alignItems: 'center' },
+    seasonRule: { flex: 1, height: 1.5 },
+    seasonMeta: { fontSize: 11, color: c.textMuted, marginTop: 3 },
     card: {
       backgroundColor: c.card,
       borderColor: c.divider,
       borderWidth: 1,
       borderRadius: 12,
       padding: 12,
-      marginBottom: 10,
     },
     row: { flexDirection: 'row', alignItems: 'flex-start' },
-    avatar: { width: 46, height: 46, borderRadius: 10, backgroundColor: c.backgroundAlt, marginRight: 10 },
-    avatarPh: { justifyContent: 'center', alignItems: 'center', backgroundColor: c.status.info.subtle },
-    avatarTxt: { fontSize: 18, fontWeight: '700', color: c.status.info.text },
     body: { flex: 1, minWidth: 0 },
     name: { fontSize: 16, fontWeight: '700', color: c.text, marginBottom: 4 },
+    // Con fuente propia el peso va en la familia; un fontWeight extra la reemplaza por la del sistema en Android.
+    nameFont: { fontFamily: 'BricolageGrotesque_700Bold', fontWeight: 'normal', fontSize: 17 },
     meta: { fontSize: 12, color: c.textSecondary, marginBottom: 2 },
     todayBadge: {
       alignSelf: 'flex-start',

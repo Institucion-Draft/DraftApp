@@ -3,7 +3,9 @@ import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useFocusEffect } from '@react-navigation/native';
 import type { MainStackParamList } from '../navigation/mainStackParams';
-import { fetchWorkspaceSeasons, phaseSubtitle, syncWorkspaceSeasons, type SeasonRow } from '../lib/seasons';
+import SeasonStatusBadge from '../components/SeasonStatusBadge';
+import { fetchSeasonStatus, fetchWorkspaceSeasons, phaseSubtitle, syncWorkspaceSeasons, type SeasonRow } from '../lib/seasons';
+import type { SeasonStatus } from '../lib/seasonDisplay';
 import { useTheme, useThemedStyles } from '../theme';
 import type { ThemeColors } from '../theme';
 
@@ -15,6 +17,7 @@ export default function WorkspaceSeasonHistoryScreen({ navigation, route }: Prop
   const { workspaceId } = route.params;
   const [loading, setLoading] = useState(true);
   const [seasons, setSeasons] = useState<SeasonRow[]>([]);
+  const [statuses, setStatuses] = useState<Record<string, SeasonStatus | null>>({});
 
   useFocusEffect(
     useCallback(() => {
@@ -25,7 +28,11 @@ export default function WorkspaceSeasonHistoryScreen({ navigation, route }: Prop
         await syncWorkspaceSeasons(workspaceId);
         const all = await fetchWorkspaceSeasons(workspaceId);
         if (cancelled) return;
-        setSeasons(all.filter((s) => s.phase === 'finishing' || s.phase === 'closed').reverse());
+        const past = all.filter((s) => s.phase === 'finishing' || s.phase === 'closed').reverse();
+        const entries = await Promise.all(past.map(async (s) => [s.season_id, await fetchSeasonStatus(s)] as const));
+        if (cancelled) return;
+        setStatuses(Object.fromEntries(entries));
+        setSeasons(past);
         setLoading(false);
       })();
       return () => {
@@ -59,11 +66,7 @@ export default function WorkspaceSeasonHistoryScreen({ navigation, route }: Prop
               <Text style={styles.name}>{s.name}</Text>
               <Text style={styles.sub}>{phaseSubtitle(s)}</Text>
             </View>
-            <View style={[styles.badge, s.phase === 'finishing' ? styles.badgePending : styles.badgeClosed]}>
-              <Text style={[styles.badgeTxt, s.phase === 'finishing' ? styles.badgeTxtPending : styles.badgeTxtClosed]}>
-                {s.phase === 'finishing' ? 'Pendiente' : 'Cerrada'}
-              </Text>
-            </View>
+            {statuses[s.season_id] ? <SeasonStatusBadge status={statuses[s.season_id]!} /> : null}
           </TouchableOpacity>
         ))
       )}
@@ -88,10 +91,4 @@ const createStyles = (c: ThemeColors) =>
     rowMain: { flex: 1 },
     name: { fontSize: 16, fontWeight: '700', color: c.text },
     sub: { fontSize: 12, color: c.textSecondary, marginTop: 2 },
-    badge: { borderRadius: 10, paddingHorizontal: 10, paddingVertical: 4 },
-    badgePending: { backgroundColor: c.status.warning.subtle },
-    badgeClosed: { backgroundColor: c.backgroundAlt },
-    badgeTxt: { fontSize: 11, fontWeight: '700' },
-    badgeTxtPending: { color: c.status.warning.text },
-    badgeTxtClosed: { color: c.textBody },
   });
