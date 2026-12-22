@@ -16,7 +16,7 @@ const exec = async (f) => {
 // Igual que docs-analytics/prueba_pglite.mjs: se omiten las que no corren en PGlite; 0167/0169 se aplican despues de cargar datos
 // (la 0171 parchea lo que dejan la 0167 y la 0169: va al final;
 // 0168 necesita el esquema de analytics: se prueba en prueba_pglite.mjs).
-for (const f of listMigrations().filter((x) => !/^01(49|50|51|55|56|58|59|61|67|68|69|71|72)_/.test(x))) await exec(f);
+for (const f of listMigrations().filter((x) => !/^01(49|50|51|55|56|58|59|61|67|68|69|71|72|74)_/.test(x))) await exec(f);
 await db.exec('alter table public.matches drop constraint if exists matches_type_valid;');
 
 const uuid = (n) => `${n.toString(16).padStart(8, '0')}-0000-4000-8000-000000000000`;
