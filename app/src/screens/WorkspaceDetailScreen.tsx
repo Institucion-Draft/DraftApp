@@ -23,7 +23,9 @@ import { avatarPublicUrl } from '../lib/avatarUrl';
 import PlayerAvatar from '../components/PlayerAvatar';
 import UnseenDot from '../components/UnseenDot';
 import { hasUnseenAchievements, syncWorkspaceAchievements } from '../lib/achievements';
-import { fetchWorkspaceSeasons, phaseSubtitle, syncWorkspaceSeasons, type SeasonRow } from '../lib/seasons';
+import { fetchSeasonStatus, fetchWorkspaceSeasons, phaseSubtitle, syncWorkspaceSeasons, type SeasonRow } from '../lib/seasons';
+import { activeSeasonSubtitle, previousSeasonToHighlight, type SeasonStatus } from '../lib/seasonDisplay';
+import SeasonButton from '../components/SeasonButton';
 import { maybeShowWorkspaceNotices } from '../lib/specialUnlockNotice';
 import { formatEventMode } from '../lib/eventMode';
 import { nameWithCake } from '../lib/birthday';
@@ -82,6 +84,7 @@ export default function WorkspaceDetailScreen({ navigation, route }: Props) {
   const [pendingJoinCount, setPendingJoinCount] = useState(0);
   const [seasons, setSeasons] = useState<SeasonRow[]>([]);
   const [seasonUnseen, setSeasonUnseen] = useState(false);
+  const [previousStatus, setPreviousStatus] = useState<SeasonStatus | null>(null);
   const [todayEvents, setTodayEvents] = useState<TodayEvent[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -187,6 +190,8 @@ export default function WorkspaceDetailScreen({ navigation, route }: Props) {
     await syncWorkspaceSeasons(workspaceId);
     const list = await fetchWorkspaceSeasons(workspaceId);
     setSeasons(list);
+    const previous = previousSeasonToHighlight(list);
+    setPreviousStatus(previous ? await fetchSeasonStatus(previous) : null);
     // Red de seguridad de logros (silenciosa, sin loading): va DESPUÉS de mostrar las temporadas
     // para no demorarlas, y ANTES del chequeo de "sin ver", así el indicador ya refleja lo que
     // destrabe.
@@ -306,6 +311,7 @@ export default function WorkspaceDetailScreen({ navigation, route }: Props) {
   // La lista viene ordenada por starts_at: la primera "upcoming" es la próxima.
   const currentSeason = seasons.find((s) => s.phase === 'active') ?? null;
   const seasonButtonSeason = currentSeason ?? seasons.find((s) => s.phase === 'upcoming') ?? null;
+  const previousSeason = previousSeasonToHighlight(seasons);
   const showSeasonHistory = seasons.some((s) => s.phase === 'finishing' || s.phase === 'closed');
 
   if (loading && !workspace) {
@@ -424,20 +430,32 @@ export default function WorkspaceDetailScreen({ navigation, route }: Props) {
         <View style={styles.rankingCard}>
           <Text style={styles.rankingTitle}>🏆 Ranking</Text>
           {seasonButtonSeason ? (
-            <TouchableOpacity
-              style={[styles.rankingHeroBtn, !currentSeason && styles.disabledBtn]}
+            <SeasonButton
+              kind={seasonButtonSeason.kind}
+              active
+              title={`Temporada ${seasonButtonSeason.name}`}
+              subtitle={currentSeason ? activeSeasonSubtitle(currentSeason.ends_at) : phaseSubtitle(seasonButtonSeason)}
               disabled={!currentSeason}
+              unseen={seasonUnseen && !!currentSeason}
               onPress={() =>
                 currentSeason &&
                 navigation.navigate('WorkspaceSeason', { workspaceId, seasonId: currentSeason.season_id })
               }
-              accessibilityRole="button"
-              accessibilityState={{ disabled: !currentSeason }}
-            >
-              <Text style={styles.rankingHeroText}>🏁 Temporada {seasonButtonSeason.name}</Text>
-              <Text style={styles.rankingHeroSub}>{phaseSubtitle(seasonButtonSeason)}</Text>
-              {seasonUnseen && currentSeason ? <UnseenDot style={styles.rankingHeroDot} /> : null}
-            </TouchableOpacity>
+            />
+          ) : null}
+          {previousSeason ? (
+            <View style={styles.previousSeasonWrap}>
+              <SeasonButton
+                kind={previousSeason.kind}
+                active={false}
+                title={`Temporada ${previousSeason.name}`}
+                // Espacio en blanco mientras carga: el botón no cambia de alto.
+                subtitle={previousStatus === 'pending' ? 'Pendiente de cierre' : previousStatus === 'finished' ? 'Finalizada' : ' '}
+                onPress={() =>
+                  navigation.navigate('WorkspaceSeason', { workspaceId, seasonId: previousSeason.season_id })
+                }
+              />
+            </View>
           ) : null}
           <View style={styles.rankingSmallRow}>
             <TouchableOpacity
@@ -808,28 +826,7 @@ const createStyles = (c: ThemeColors) =>
       marginBottom: 10,
       textAlign: 'center',
     },
-    rankingHeroBtn: {
-      backgroundColor: c.status.warning.border,
-      borderWidth: 1,
-      borderColor: c.status.warning.solid,
-      borderRadius: 10,
-      paddingVertical: 14,
-      paddingHorizontal: 12,
-      alignItems: 'center',
-    },
-    rankingHeroText: {
-      color: c.status.warning.text,
-      fontSize: 16,
-      fontWeight: '800',
-      textAlign: 'center',
-    },
-    rankingHeroDot: { position: 'absolute', top: -6, right: -6 },
-    rankingHeroSub: {
-      color: c.status.warning.text,
-      fontSize: 12,
-      marginTop: 3,
-      textAlign: 'center',
-    },
+    previousSeasonWrap: { marginTop: 10 },
     rankingSmallRow: {
       flexDirection: 'row',
       gap: 8,

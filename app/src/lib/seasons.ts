@@ -1,4 +1,6 @@
 import { supabase } from './supabase';
+import { seasonStatus, type SeasonStatus } from './seasonDisplay';
+import type { SeasonKind } from './seasonColors';
 
 export type SeasonPhase = 'upcoming' | 'active' | 'finishing' | 'closed';
 
@@ -11,11 +13,12 @@ export type SeasonRow = {
   phase: SeasonPhase;
   point_config_id: string;
   closed_at: string | null;
+  kind: SeasonKind;
   closed_forced: boolean;
 };
 
 export const SEASON_COLUMNS =
-  'season_id, workspace_id, name, starts_at, ends_at, phase, point_config_id, closed_at, closed_forced';
+  'season_id, workspace_id, name, starts_at, ends_at, phase, point_config_id, closed_at, closed_forced, kind';
 
 /** dd/mm/aaaa en hora de Buenos Aires (UTC-3 fijo). offsetMs permite pedir, p. ej., el último día (-1). */
 export function formatBaDate(iso: string, offsetMs = 0): string {
@@ -80,6 +83,13 @@ export async function closeSeasonIfReady(seasonId: string): Promise<string | nul
     return null;
   }
   return typeof data === 'string' ? data : null;
+}
+
+/** Etiqueta de una temporada terminada (ver seasonStatus). Sólo consulta los pendientes si no está cerrada. */
+export async function fetchSeasonStatus(season: SeasonRow): Promise<SeasonStatus | null> {
+  if (season.closed_at != null) return seasonStatus(season, null);
+  const unfinished = await fetchUnfinishedEvents(season.season_id);
+  return seasonStatus(season, unfinished?.length ?? null);
 }
 
 export type ForceCloseErrorCode =
