@@ -9,14 +9,16 @@ const MEDAL: Record<number, string> = { 1: '🥇', 2: '🥈', 3: '🥉' };
 
 type Props = {
   sections: PlaceStatsSection[];
+  /** Grupo del cubo o la sede: de ahí sale el Pokémon de los jugadores sin participantId. */
+  workspaceId?: string | null;
 };
 
 /**
  * Bloque compacto de estadísticas de un cubo o sede. Sin secciones con datos no renderiza nada (ni título ni vacío).
- * Con participantId en la fila se ve el Pokémon de ese evento; sin él, el Pokémon personal de la cuenta
- * (users.default_avatar_id), y la foto custom le gana en ambos casos.
+ * Con participantId en la fila se ve el Pokémon de ese evento; sin él, el Pokémon del jugador en el grupo (workspaceId,
+ * workspace_member_avatars), y la foto custom le gana en ambos casos.
  */
-export default function PlaceStatsCard({ sections }: Props) {
+export default function PlaceStatsCard({ sections, workspaceId }: Props) {
   const styles = useThemedStyles(createStyles);
   const visible = sections.filter((s) => s.rows.length > 0);
   if (visible.length === 0) return null;
@@ -31,9 +33,9 @@ export default function PlaceStatsCard({ sections }: Props) {
             <View key={`${r.userId}-${r.position ?? 'x'}`} style={styles.row}>
               <Text style={styles.medal}>{r.position ? MEDAL[r.position] ?? '' : '🏆'}</Text>
               {r.participantId ? (
-                <PlayerAvatar userId={r.userId} participantId={r.participantId} size="small" />
+                <PlayerAvatar userId={r.userId} participantId={r.participantId} workspaceId={workspaceId ?? undefined} size="small" />
               ) : (
-                <PlayerAvatar userId={r.userId} size="small" />
+                <PlayerAvatar userId={r.userId} workspaceId={workspaceId ?? undefined} size="small" />
               )}
               <Text style={styles.name} numberOfLines={1}>{r.name}</Text>
               {r.trailing ? <Text style={styles.trailing}>{r.trailing}</Text> : null}

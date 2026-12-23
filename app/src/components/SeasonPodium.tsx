@@ -33,10 +33,12 @@ const PEDESTAL: Record<1 | 2 | 3, { height: number; bg: string; light: boolean }
 
 type Props = {
   steps: SeasonPodiumStep[];
+  /** Grupo de la temporada: de ahí sale el Pokémon de cada jugador (workspace_member_avatars). */
+  workspaceId: string;
   onPressPlayer?: (player: SeasonPodiumPlayer) => void;
 };
 
-export default function SeasonPodium({ steps, onPressPlayer }: Props) {
+export default function SeasonPodium({ steps, workspaceId, onPressPlayer }: Props) {
   const styles = useThemedStyles(createStyles);
   const birthdayIds = useBirthdayUserIds();
   if (steps.length === 0) return null;
@@ -60,8 +62,8 @@ export default function SeasonPodium({ steps, onPressPlayer }: Props) {
                 accessibilityRole={onPressPlayer ? 'button' : undefined}
                 accessibilityLabel={`${rank}° puesto: ${p.name}`}
               >
-                {/* Sin participantId ni outsideEvent (que fuerza la inicial): avatar global, como en el podio de sede. */}
-                <PlayerAvatar userId={p.userId} size={size} withColorBorder={false} />
+                {/* Sin participantId ni outsideEvent (que fuerza la inicial): el Pokémon del jugador en este grupo. */}
+                <PlayerAvatar userId={p.userId} workspaceId={workspaceId} size={size} withColorBorder={false} />
               </TouchableOpacity>
             ))}
           </View>

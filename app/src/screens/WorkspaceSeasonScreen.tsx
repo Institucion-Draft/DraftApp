@@ -205,6 +205,7 @@ export default function WorkspaceSeasonScreen({ navigation, route }: Props) {
         <View>
           <SeasonPodium
             steps={podiumSteps}
+            workspaceId={workspaceId}
             onPressPlayer={(p) =>
               navigation.navigate('PlayerPointsDetail', { userId: p.userId, workspaceId, playerName: p.name, seasonId })
             }

@@ -192,7 +192,7 @@ Cada user tiene 3 niveles de avatar, en orden de prioridad:
 
 1. **Custom** (`users.custom_avatar_path`): foto subida por el user. Prioridad máxima.
 2. **Rotated** (`event_participants.rotated_avatar_id`): Pokémon asignado al inscribirse a un evento. Distinto por evento, sin reposición dentro del mismo evento. Si el jugador se desinscribe y reinscribe, mantiene el mismo (histórico en `event_participant_avatar_history`, 0017).
-3. **Default** (`users.default_avatar_id`): Pokémon "personal" asignado al crear cuenta. Identidad estable de cuenta.
+3. **Pokémon del grupo** (`workspace_member_avatars`, 0177): Pokémon identitario del jugador EN ese grupo (workspace). Se sortea una vez al unirse (Gen 1-2, con la forma 'a' de Unown; shiny con la probabilidad base) y queda fijo; único dentro de una "vuelta" del grupo (al agotarse el pool empieza otra). Quien se va conserva el suyo. Solo lo leen los miembros del grupo. Se muestra únicamente como respaldo sin Pokémon rotado ni foto (podio y resumen de temporada, estadísticas de cubo/sede, campeón en la lista de eventos), pasando `workspaceId` a `PlayerAvatar`. La cuenta ya no tiene Pokémon propio: `users.default_avatar_id` quedó sin uso (se borrará en una migración posterior).
 
 Probabilidad chica de que un avatar asignado sea **shiny** (sprite alternativo, mismo Pokémon a efectos de stats/tipo). `PlayerAvatar` lo anima con `showShinyAnimation`; el campeón shiny de un evento dispara confetti en Standings.
 
