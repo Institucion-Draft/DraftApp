@@ -185,7 +185,7 @@ export default function CubeDetailScreen({ route, navigation }: Props) {
         </TouchableOpacity>
       ) : null}
 
-      <PlaceStatsCard sections={cubeSections(stats)} />
+      <PlaceStatsCard sections={cubeSections(stats)} workspaceId={row.workspace_id} />
     </ScrollView>
   );
 }

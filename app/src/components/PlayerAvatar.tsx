@@ -8,6 +8,13 @@ import { MTG_COLOR_HEX } from './ColorFlag';
 import { useTheme } from '../theme';
 import { DITTO_TRANSFORM_DURATION_MS } from '../lib/dittoMirror';
 import { rewardOverridesCustom } from '../lib/specialRewardAvatar';
+import {
+  avatarCacheKey,
+  avatarFallbackCacheKey,
+  needsGroupAvatar,
+  resolveAvatarSource,
+  spritePath,
+} from '../lib/avatarSource';
 
 export type PlayerAvatarSize = 'tiny' | 'small' | 'medium' | 'large' | 'xlarge';
 
@@ -60,6 +67,12 @@ function hashUserIdToAvatarColor(userId: string): string {
 type Props = {
   userId: string;
   participantId?: string;
+  /**
+   * Grupo (workspace) en el que se muestra al jugador. Habilita el Pokémon identitario del jugador en ESE grupo (0177) cuando no hay foto propia
+   * ni Pokémon rotado que mostrar (podios y resúmenes de temporada, estadísticas de cubo/sede, respaldo de la lista de eventos).
+   * Sin esta prop no se muestra ningún Pokémon de cuenta: solo la foto propia, el rotado de la inscripción o la inicial.
+   */
+  workspaceId?: string;
   size: PlayerAvatarSize;
   /**
    * Diámetro real en puntos; pisa al de `size`. Para espacios que no coinciden con ninguno de los
@@ -94,16 +107,28 @@ type Props = {
   animateMirror?: boolean;
 };
 
-/** Clave del caché de imagen; el espejo va en la clave para no pisar el sprite del participante real. */
-function avatarCacheKey(
-  participantId: string | undefined,
-  isMemberB: boolean,
-  mirrorPid: string | undefined,
-  mirrorIsB: boolean
-): string | null {
-  if (participantId == null || participantId === '') return null;
-  const base = `${participantId}|${isMemberB ? 'b' : 'a'}`;
-  return mirrorPid ? `${base}>${mirrorPid}|${mirrorIsB ? 'b' : 'a'}` : base;
+type GroupAvatarRow = {
+  is_shiny?: boolean | null;
+  default_avatars?: { storage_path: string; storage_path_shiny?: string | null } | { storage_path: string; storage_path_shiny?: string | null }[] | null;
+};
+
+/**
+ * Pokémon identitario del jugador en un grupo (workspace_member_avatars, 0177). Devuelve el sprite (normal o shiny) y si es shiny, o null si no tiene.
+ * Solo lo pueden leer los miembros del grupo (RLS): para otros devuelve null y se ve la inicial.
+ */
+async function fetchGroupAvatar(workspaceId: string, userId: string): Promise<{ path: string; isShiny: boolean } | null> {
+  const { data, error } = await supabase
+    .from('workspace_member_avatars')
+    .select('is_shiny, default_avatars (storage_path, storage_path_shiny)')
+    .eq('workspace_id', workspaceId)
+    .eq('user_id', userId)
+    .maybeSingle();
+  if (error || !data) return null;
+  const row = data as unknown as GroupAvatarRow;
+  const da = relationOne(row.default_avatars);
+  const isShiny = !!row.is_shiny;
+  const path = spritePath(da?.storage_path, da?.storage_path_shiny, isShiny);
+  return path ? { path, isShiny } : null;
 }
 
 function relationOne<T>(x: T | T[] | null | undefined): T | null {
@@ -278,6 +303,7 @@ function perimeterSegmentPath(
 export default function PlayerAvatar({
   userId,
   participantId,
+  workspaceId,
   size,
   withColorBorder = false,
   borderWidth = 3,
@@ -308,9 +334,9 @@ export default function PlayerAvatar({
   /** Borde exterior del anillo de color (borde del SVG / fondo). */
   const outerRingOutlineRx = Math.min(rStroke + bw / 2, (outer - RING_OUTLINE_W) / 2);
 
-  // Sin participantId (avatar global) la clave es el usuario: evita mostrar la inicial mientras se vuelve a consultar.
+  // Sin participantId la clave es el usuario EN ESE GRUPO (ws:grupo:usuario): evita mostrar la inicial mientras se vuelve a consultar y no mezcla grupos.
   const _initCacheKey = !outsideEvent
-    ? avatarCacheKey(participantId, isMemberB, mirrorPid, mirrorIsB) ?? `user:${userId}`
+    ? avatarCacheKey(participantId, isMemberB, mirrorPid, mirrorIsB) ?? avatarFallbackCacheKey(userId, workspaceId)
     : null;
   const _initCached = _initCacheKey != null ? avatarImageCache.get(_initCacheKey) : undefined;
 
@@ -332,7 +358,7 @@ export default function PlayerAvatar({
 
   useEffect(() => {
     let cancelled = false;
-    const key = !outsideEvent ? avatarCacheKey(participantId, isMemberB, mirrorPid, mirrorIsB) ?? `user:${userId}` : null;
+    const key = !outsideEvent ? avatarCacheKey(participantId, isMemberB, mirrorPid, mirrorIsB) ?? avatarFallbackCacheKey(userId, workspaceId) : null;
     const hasCached = key != null && avatarImageCache.has(key);
     // Si va a haber transformación, se sigue viendo el sprite anterior mientras carga el nuevo (sin "?").
     const keepOld = animateMirror && !!mirrorPid && displayedRef.current != null;
@@ -345,14 +371,7 @@ export default function PlayerAvatar({
     void (async () => {
       const userPromise = supabase
         .from('users')
-        .select(
-          `
-          display_name,
-          username,
-          custom_avatar_path,
-          default_avatars (storage_path)
-        `
-        )
+        .select('display_name, username, custom_avatar_path')
         .eq('id', userId)
         .maybeSingle();
 
@@ -417,10 +436,6 @@ export default function PlayerAvatar({
       setUsername(((u as { username?: string | null } | null)?.username ?? '').trim());
 
       const custom = u?.custom_avatar_path ?? null;
-      const userDefaultDa = relationOne(
-        u?.default_avatars as { storage_path: string } | { storage_path: string }[] | null
-      );
-      const userDefaultPath = userDefaultDa?.storage_path ?? null;
 
       let shinyFlag = false;
       let rotatedStoragePath: string | null = null;
@@ -477,15 +492,43 @@ export default function PlayerAvatar({
         colors = [...memberColors];
       }
 
-      let uri: string | null = null;
-      if (custom && !rewardOverride) {
-        uri = avatarPublicUrl(custom);
-      } else if (!outsideEvent) {
-        if (participantId && rotatedStoragePath) {
-          uri = defaultAvatarPublicUrl(rotatedStoragePath);
-        } else if (userDefaultPath) {
-          uri = defaultAvatarPublicUrl(userDefaultPath);
+      // Pokémon identitario del grupo (0177): solo si no hay foto propia ni rotado que mostrar.
+      let groupPath: string | null = null;
+      let groupShiny = false;
+      if (
+        needsGroupAvatar({
+          workspaceId,
+          outsideEvent,
+          customWins: !!custom && !rewardOverride,
+          hasParticipant: !!participantId,
+          rotatedPath: rotatedStoragePath,
+        })
+      ) {
+        const g = await fetchGroupAvatar(workspaceId as string, userId);
+        if (cancelled) return;
+        if (g) {
+          groupPath = g.path;
+          groupShiny = g.isShiny;
         }
+      }
+
+      const source = resolveAvatarSource({
+        customPath: custom,
+        rewardOverride,
+        outsideEvent,
+        hasParticipant: !!participantId,
+        rotatedPath: rotatedStoragePath,
+        groupPath,
+      });
+      let uri: string | null = null;
+      if (source.kind === 'custom' && source.path) {
+        uri = avatarPublicUrl(source.path);
+      } else if (source.path) {
+        uri = defaultAvatarPublicUrl(source.path);
+      }
+      if (source.kind === 'group') {
+        shinyFlag = groupShiny;
+        setIsShiny(groupShiny);
       }
 
       if (key) {
@@ -547,7 +590,7 @@ export default function PlayerAvatar({
     return () => {
       cancelled = true;
     };
-  }, [userId, participantId, withColorBorder, outsideEvent, memberColors, isMemberB, mirrorPid, mirrorIsB, animateMirror]);
+  }, [userId, participantId, workspaceId, withColorBorder, outsideEvent, memberColors, isMemberB, mirrorPid, mirrorIsB, animateMirror]);
 
   useEffect(() => {
     if (!mirrorBurst) return undefined;
@@ -567,7 +610,7 @@ export default function PlayerAvatar({
   const outsidePhBg = useMemo(() => hashUserIdToAvatarColor(userId), [userId]);
 
   const showPlaceholder = loading || imageFailed || !imageUri;
-  const spriteIsShiny = isShiny && !showPlaceholder && !outsideEvent && !!participantId;
+  const spriteIsShiny = isShiny && !showPlaceholder && !outsideEvent && (!!participantId || !!workspaceId);
   useEffect(() => {
     if (!showPlaceholder && imageUri) displayedRef.current = { uri: imageUri, shiny: spriteIsShiny };
   }, [showPlaceholder, imageUri, spriteIsShiny]);
@@ -765,7 +808,8 @@ export default function PlayerAvatar({
   );
 }
 
-export type PreloadAvatarSeat = { participantId: string; userId: string; member: 'a' | 'b' };
+/** `workspaceId` (opcional): grupo del evento, para el respaldo al Pokémon del grupo cuando el participante no tiene rotado ni foto propia. */
+export type PreloadAvatarSeat = { participantId: string; userId: string; member: 'a' | 'b'; workspaceId?: string };
 
 type PreloadDefaultAvatar = { storage_path: string; storage_path_shiny?: string | null };
 type PreloadAvatarRow = {
@@ -784,7 +828,7 @@ async function preloadAvatar(seat: PreloadAvatarSeat): Promise<void> {
   if (!entry) {
     const userPromise = supabase
       .from('users')
-      .select('custom_avatar_path, default_avatars (storage_path)')
+      .select('custom_avatar_path')
       .eq('id', seat.userId)
       .maybeSingle();
     const partPromise = isB
@@ -805,18 +849,42 @@ async function preloadAvatar(seat: PreloadAvatarSeat): Promise<void> {
     const [uRes, pRes] = await Promise.all([userPromise, partPromise]);
     // Con un error no se cachea nada: el avatar real lo vuelve a pedir.
     if (uRes.error || pRes.error) return;
-    const u = uRes.data as unknown as { custom_avatar_path?: string | null; default_avatars?: { storage_path: string } | { storage_path: string }[] | null } | null;
+    const u = uRes.data as unknown as { custom_avatar_path?: string | null } | null;
     const p = pRes.data as unknown as PreloadAvatarRow | null;
     const shiny = isB ? !!p?.member_b_is_shiny : !!p?.is_shiny;
     const da = relationOne(p?.default_avatars);
     const rotatedPath = shiny && da?.storage_path_shiny ? da.storage_path_shiny : (da?.storage_path ?? null);
-    const userDefaultPath = relationOne(u?.default_avatars)?.storage_path ?? null;
-    let uri: string | null = null;
     const rewardOverride = rewardOverridesCustom({ specialReward: p?.special_reward, hasSprite: !!rotatedPath, isMemberB: isB });
-    if (u?.custom_avatar_path && !rewardOverride) uri = avatarPublicUrl(u.custom_avatar_path);
-    else if (rotatedPath) uri = defaultAvatarPublicUrl(rotatedPath);
-    else if (userDefaultPath) uri = defaultAvatarPublicUrl(userDefaultPath);
-    entry = { imageUri: uri, isShiny: shiny };
+    // Respaldo (0177): sin foto propia ni rotado, el Pokémon del jugador en el grupo del evento.
+    let groupPath: string | null = null;
+    let groupShiny = false;
+    if (
+      needsGroupAvatar({
+        workspaceId: seat.workspaceId,
+        outsideEvent: false,
+        customWins: !!u?.custom_avatar_path && !rewardOverride,
+        hasParticipant: true,
+        rotatedPath,
+      })
+    ) {
+      const g = await fetchGroupAvatar(seat.workspaceId as string, seat.userId);
+      if (g) {
+        groupPath = g.path;
+        groupShiny = g.isShiny;
+      }
+    }
+    const source = resolveAvatarSource({
+      customPath: u?.custom_avatar_path,
+      rewardOverride,
+      outsideEvent: false,
+      hasParticipant: true,
+      rotatedPath,
+      groupPath,
+    });
+    let uri: string | null = null;
+    if (source.kind === 'custom' && source.path) uri = avatarPublicUrl(source.path);
+    else if (source.path) uri = defaultAvatarPublicUrl(source.path);
+    entry = { imageUri: uri, isShiny: source.kind === 'group' ? groupShiny : shiny };
     avatarImageCache.set(key, entry);
   }
   if (entry.imageUri) {

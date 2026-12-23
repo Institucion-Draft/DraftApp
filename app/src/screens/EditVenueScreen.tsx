@@ -155,7 +155,7 @@ export default function EditVenueScreen({ route, navigation }: Props) {
           <Text style={styles.deleteTxt}>Borrar sede</Text>
         </TouchableOpacity>
 
-        <PlaceStatsCard sections={venueSections(stats)} />
+        <PlaceStatsCard sections={venueSections(stats)} workspaceId={workspaceId} />
       </ScrollView>
     </KeyboardAvoidingView>
   );

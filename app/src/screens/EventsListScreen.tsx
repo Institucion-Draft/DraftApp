@@ -19,6 +19,7 @@ import { supabase } from '../lib/supabase';
 import type { MainStackParamList } from '../navigation/mainStackParams';
 import type { EventType, EventStatus } from '../lib/database.types';
 import { avatarPublicUrl, defaultAvatarPublicUrl } from '../lib/avatarUrl';
+import { fetchGroupAvatarUrls } from '../lib/workspaceAvatars';
 import { getEventStatusLabel } from '../lib/labels';
 import { groupEventsBySeason, type CalendarEntry } from '../lib/seasonDisplay';
 import { seasonAccentColor } from '../lib/seasonColors';
@@ -131,7 +132,7 @@ export default function EventsListScreen({ navigation, route }: Props) {
       const eventIds = championEvents.map((e) => e.id);
       const userIds = Array.from(new Set(championEvents.map((e) => e.champion_user_id!)));
 
-      const [partsRes, usersRes] = await Promise.all([
+      const [partsRes, usersRes, groupUris] = await Promise.all([
         supabase
           .from('event_participants')
           .select('event_id, user_id, is_shiny, rotated_avatar_id, member_b_user_id, member_b_rotated_avatar_id, member_b_is_shiny, giant_name, default_avatars!event_participants_rotated_avatar_id_fkey (storage_path, storage_path_shiny)')
@@ -140,8 +141,10 @@ export default function EventsListScreen({ navigation, route }: Props) {
           .eq('role', 'player'),
         supabase
           .from('users')
-          .select('id, display_name, username, custom_avatar_path, default_avatars(storage_path)')
+          .select('id, display_name, username, custom_avatar_path')
           .in('id', userIds),
+        // Respaldo cuando el campeón no tiene Pokémon rotado ni foto: su Pokémon en este grupo (0177).
+        fetchGroupAvatarUrls(workspaceId, userIds),
       ]);
 
       type PartRow = {
@@ -171,7 +174,6 @@ export default function EventsListScreen({ navigation, route }: Props) {
           display_name?: string | null;
           username?: string | null;
           custom_avatar_path?: string | null;
-          default_avatars?: { storage_path: string } | { storage_path: string }[] | null;
         }
       > = {};
       for (const row of (usersRes.data ?? []) as Array<{
@@ -179,7 +181,6 @@ export default function EventsListScreen({ navigation, route }: Props) {
         display_name?: string | null;
         username?: string | null;
         custom_avatar_path?: string | null;
-        default_avatars?: { storage_path: string } | { storage_path: string }[] | null;
       }>) {
         userById[row.id] = row;
       }
@@ -201,11 +202,8 @@ export default function EventsListScreen({ navigation, route }: Props) {
           uri = defaultAvatarPublicUrl(rotDa.storage_path_shiny);
         } else if (rotDa?.storage_path) {
           uri = defaultAvatarPublicUrl(rotDa.storage_path);
-        } else if (user) {
-          const userDa = relationOne(user.default_avatars);
-          uri =
-            avatarPublicUrl(user.custom_avatar_path ?? null) ??
-            avatarPublicUrl(userDa?.storage_path ?? null);
+        } else {
+          uri = avatarPublicUrl(user?.custom_avatar_path ?? null) ?? groupUris[uid] ?? null;
         }
         avatarMap[e.id] = uri;
       }
@@ -240,12 +238,12 @@ export default function EventsListScreen({ navigation, route }: Props) {
             mbDefaultAvatarsById[row.id] = row;
           }
         }
-        const mbUsersRes = await supabase
-          .from('users')
-          .select('id, custom_avatar_path, default_avatars(storage_path)')
-          .in('id', allMemberBUids);
-        const mbUserById: Record<string, { custom_avatar_path?: string | null; default_avatars?: { storage_path: string } | { storage_path: string }[] | null }> = {};
-        for (const row of (mbUsersRes.data ?? []) as Array<{ id: string; custom_avatar_path?: string | null; default_avatars?: { storage_path: string } | { storage_path: string }[] | null }>) {
+        const [mbUsersRes, mbGroupUris] = await Promise.all([
+          supabase.from('users').select('id, custom_avatar_path').in('id', allMemberBUids),
+          fetchGroupAvatarUrls(workspaceId, allMemberBUids),
+        ]);
+        const mbUserById: Record<string, { custom_avatar_path?: string | null }> = {};
+        for (const row of (mbUsersRes.data ?? []) as Array<{ id: string; custom_avatar_path?: string | null }>) {
           mbUserById[row.id] = row;
         }
         for (const [eid, mbUid] of Object.entries(memberBUidByEventId)) {
@@ -260,12 +258,8 @@ export default function EventsListScreen({ navigation, route }: Props) {
             mbUri = defaultAvatarPublicUrl(mbDa.storage_path_shiny);
           } else if (mbDa?.storage_path) {
             mbUri = defaultAvatarPublicUrl(mbDa.storage_path);
-          } else if (mbUser) {
-            const mbUserDa = relationOne(mbUser.default_avatars);
-            mbUri =
-              avatarPublicUrl(mbUser.custom_avatar_path ?? null) ??
-              avatarPublicUrl(mbUserDa?.storage_path ?? null) ??
-              null;
+          } else {
+            mbUri = avatarPublicUrl(mbUser?.custom_avatar_path ?? null) ?? mbGroupUris[mbUid] ?? null;
           }
           memberBAvatarMap[eid] = mbUri;
         }

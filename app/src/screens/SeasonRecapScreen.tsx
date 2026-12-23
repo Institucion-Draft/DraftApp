@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
@@ -119,9 +119,13 @@ function Bar({ fraction, color, active, height = 14, glow }: { fraction: number;
   );
 }
 
-/** Avatar GLOBAL del jugador (custom o su Pokémon del perfil): sin participantId y sin outsideEvent (que fuerza la inicial). */
+/** Grupo de la temporada: de ahí sale el Pokémon de cada jugador (workspace_member_avatars, 0177). */
+const RecapWorkspaceContext = createContext<string | undefined>(undefined);
+
+/** Avatar del jugador (custom o su Pokémon en el grupo de la temporada): sin participantId y sin outsideEvent (que fuerza la inicial). */
 function Avatar({ userId, size = AVATAR }: { userId: string; size?: number }) {
-  return <PlayerAvatar userId={userId} size="medium" diameter={size} withColorBorder={false} />;
+  const workspaceId = useContext(RecapWorkspaceContext);
+  return <PlayerAvatar userId={userId} workspaceId={workspaceId} size="medium" diameter={size} withColorBorder={false} />;
 }
 
 /** Como Bar, pero partida en tramos iguales, uno por color (idea de las banderas de la tabla de posiciones). */
@@ -166,7 +170,7 @@ function Empty() {
 /* ------------------------------------------------------------- pantalla ---- */
 
 export default function SeasonRecapScreen({ route }: Props) {
-  const { seasonId, preview } = route.params;
+  const { seasonId, preview, workspaceId } = route.params;
   const { user } = useAuth();
   const [payload, setPayload] = useState<RecapPayload | null>(null);
   const [error, setError] = useState(false);
@@ -232,13 +236,18 @@ export default function SeasonRecapScreen({ route }: Props) {
       </View>
     );
   }
-  return <RecapBody data={payload} intro={playIntro} />;
+  return (
+    <RecapWorkspaceContext.Provider value={workspaceId}>
+      <RecapBody data={payload} intro={playIntro} />
+    </RecapWorkspaceContext.Provider>
+  );
 }
 
 /* ----------------------------------------------------------------- cuerpo ---- */
 
 function RecapBody({ data, intro }: { data: Available; intro: boolean }) {
   const { width, height } = useWindowDimensions();
+  const workspaceId = useContext(RecapWorkspaceContext);
   const nameMap = useMemo(() => new Map(data.users.map((u) => [u.user_id, u.name])), [data.users]);
   const nameOf = useCallback((id: string) => nameMap.get(id) ?? 'Jugador', [nameMap]);
 
@@ -737,7 +746,7 @@ function RecapBody({ data, intro }: { data: Available; intro: boolean }) {
             },
           ]}
         >
-          <PlayerAvatar userId={ranking[0].user_id} size="xlarge" diameter={FLY} withColorBorder={false} />
+          <PlayerAvatar userId={ranking[0].user_id} workspaceId={workspaceId} size="xlarge" diameter={FLY} withColorBorder={false} />
         </Animated.View>
       ) : null}
       {introRunning ? (

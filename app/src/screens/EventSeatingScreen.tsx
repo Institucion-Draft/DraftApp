@@ -317,7 +317,7 @@ export default function EventSeatingScreen({ route, navigation }: Props) {
     setAnimating(true);
     // Los avatares se precargan antes de arrancar: así cada paso resuelve nombre y avatar sincrónicamente desde el caché.
     await preloadAvatars(
-      result.seats.map((s) => ({ participantId: s.participant_id, userId: s.user_id, member: s.member })),
+      result.seats.map((s) => ({ participantId: s.participant_id, userId: s.user_id, member: s.member, workspaceId: event?.workspace_id })),
       PRELOAD_TIMEOUT_MS
     );
     if (!aliveRef.current) return;

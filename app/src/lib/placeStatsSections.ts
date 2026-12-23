@@ -9,7 +9,7 @@ export type PlaceStatsRow = {
   trailing?: string;
   /**
    * Con participantId se ve el Pokémon que el jugador tuvo en ESE evento (podio del primer evento). Sin él se ve el
-   * Pokémon personal de la cuenta (users.default_avatar_id); la foto custom gana en ambos casos.
+   * Pokémon del jugador en el grupo del cubo o la sede (workspace_member_avatars); la foto custom gana en ambos casos.
    */
   participantId?: string | null;
 };
