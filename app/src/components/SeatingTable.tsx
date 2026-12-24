@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Easing, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Animated, Easing, Image, StyleSheet, Text, View, useWindowDimensions, type ImageSourcePropType } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import PlayerAvatar, { RouletteAvatar } from './PlayerAvatar';
 import { mateDirection, packDirection, seatSlots, tableLayout, type PackDirection, type SeatSlot } from '../lib/eventSeating';
@@ -9,12 +9,34 @@ import {
   mateCebadorSeat,
   mateReceivers,
   mateSchedule,
+  nudgeAwayFrom,
   scatterEmojis,
+  scatterSpin,
+  seatingTheme,
   tableBodySize,
   type MateMove,
   type MateStop,
+  type SeatingGlyph,
+  type SeatingSpriteName,
 } from '../lib/seatingLayout';
 import { useTheme } from '../theme';
+
+/** Sprites de la mesa navideña (PNG RGBA 128x128). Se dibujan a SPRITE_PX, centrados en la caja de un emoji desperdigado. */
+const SEATING_SPRITES: Record<SeatingSpriteName, ImageSourcePropType> = {
+  mantecol: require('../../assets/table/mantecol.png'),
+  sidra: require('../../assets/table/sidra.png'),
+};
+/** Tamaño de cada sprite en pantalla (px): el mantecol ~3,9x y la sidra 4,5x lo que mide un emoji desperdigado (28). */
+const SPRITE_PX: Record<SeatingSpriteName, number> = { mantecol: 109, sidra: 126 };
+/** Caja de un emoji desperdigado (px): los sprites se centran sobre ella para conservar posiciones y paradas. */
+const EMOJI_BOX_PX = 28;
+const COPA_FONT_PX = 22;
+const COPA_BOX_PX = 26;
+/** Vaivén de la botella de sidra: ida (o vuelta) en SIDRA_SWAY_MS hasta SIDRA_TILT_DEG; arranca y termina vertical. */
+const SIDRA_SWAY_MS = 1100;
+const SIDRA_TILT_DEG = 42;
+/** Distancia del centro de la botella al pico, como fracción de su alto (el sprite deja un poco de aire arriba). */
+const SIDRA_NECK_REACH = 0.46;
 
 export type SeatOccupant = { userId: string; participantId: string; member: 'a' | 'b'; name: string };
 
@@ -45,6 +67,11 @@ type Props = {
    * por tiempo, no por flashes.
    */
   mateRun?: { id: number; totalMs: number } | null;
+  /**
+   * Mesa navideña (Navidraft): mantecol en vez de medialunas, botella de sidra que gira en vez del mate que orbita y una 🍷 sobre la mesa debajo de cada
+   * jugador. Las posiciones no cambian. Lo decide la pantalla con lib/navidraft (ventana sobre scheduled_for / draft_started_at).
+   */
+  festive?: boolean;
 };
 
 /** Una vuelta completa de cada vórtice. */
@@ -151,8 +178,34 @@ function FadeIn({ children, style }: { children: React.ReactNode; style?: React.
  * `run`, corre un cronograma por tiempo: cada deslizamiento (corto, `slideMs`) empieza en su `at` y no se solapa con el
  * anterior. Se frena al terminar el sorteo, al desmontarse o si arranca otro sorteo. Posiciones en px dentro de la mesa.
  */
-function OrbitingMate({ stops, run, rotate }: { stops: MateStop[]; run: { moves: MateMove[]; slideMs: number } | null; rotate: number }) {
+function OrbitingMate({
+  stops,
+  run,
+  rotate,
+  glyph,
+}: {
+  stops: MateStop[];
+  run: { moves: MateMove[]; slideMs: number } | null;
+  rotate: number;
+  glyph: SeatingGlyph;
+}) {
   const pos = useRef(new Animated.ValueXY(stops[0] ?? { x: 0, y: 0 })).current;
+  // Con sprite (la botella de sidra) además gira sobre sí misma, sin parar, mientras recorre la mesa.
+  const spin = useRef(new Animated.Value(0)).current;
+  const spins = glyph.kind === 'sprite';
+  useEffect(() => {
+    if (!spins) return undefined;
+    spin.setValue(0);
+    // Vaivén de volcado: arranca parada, se inclina hasta SIDRA_TILT_DEG y vuelve (no da la vuelta).
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(spin, { toValue: 1, duration: SIDRA_SWAY_MS, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+        Animated.timing(spin, { toValue: 0, duration: SIDRA_SWAY_MS, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [spins, spin]);
   useEffect(() => {
     if (!run) return undefined;
     let cursor = 0;
@@ -176,14 +229,35 @@ function OrbitingMate({ stops, run, rotate }: { stops: MateStop[]; run: { moves:
     seq.start();
     return () => seq.stop();
   }, [run, stops, pos]);
+  if (glyph.kind === 'sprite') {
+    const turn = spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', `${SIDRA_TILT_DEG}deg`] });
+    const px = SPRITE_PX[glyph.name];
+    const off = (px - EMOJI_BOX_PX) / 2;
+    return (
+      <Animated.Image
+        source={SEATING_SPRITES[glyph.name]}
+        resizeMode="contain"
+        style={[
+          styles.scatterSprite,
+          { width: px, height: px, left: -off, top: -off, transform: [{ translateX: pos.x }, { translateY: pos.y }, { rotate: turn }] },
+        ]}
+      />
+    );
+  }
   return (
     <Animated.Text
       style={[styles.scatter, { left: 0, top: 0, transform: [{ translateX: pos.x }, { translateY: pos.y }, { rotate: `${rotate}deg` }] }]}
     >
-      🧉
+      {glyph.text}
     </Animated.Text>
   );
 }
+
+/** Corrimiento (margen negativo) que centra un sprite grande sobre la caja del emoji al que reemplaza. */
+const spriteShift = (name: SeatingSpriteName) => {
+  const off = -(SPRITE_PX[name] - EMOJI_BOX_PX) / 2;
+  return { marginLeft: off, marginTop: off };
+};
 
 const PAD_H = 40;
 const PAD_V = 36;
@@ -193,7 +267,7 @@ const PAD_V = 36;
  * sentido horario desde la cabecera de arriba. Sin scroll horizontal (el ancho es acotado); el alto crece con los
  * lugares de cada lado (lo absorbe el scroll vertical de la pantalla).
  */
-export default function SeatingTable({ eventId, n, occupants, direction, blink, seatFade, lite = false, active = true, revealMarkers = true, mateRun = null }: Props) {
+export default function SeatingTable({ eventId, n, occupants, direction, blink, seatFade, lite = false, active = true, revealMarkers = true, mateRun = null, festive = false }: Props) {
   const { colors, mode } = useTheme();
   const pal = TABLE[mode === 'dark' ? 'dark' : 'light'];
   const { width: winW } = useWindowDimensions();
@@ -209,22 +283,81 @@ export default function SeatingTable({ eventId, n, occupants, direction, blink, 
   const sideColsW = layout.perSide > 0 ? 2 * cellW + 4 : 0;
   const body = tableBodySize(n, usable - 2 * PAD_H - sideColsW, cellH);
   const scatter = React.useMemo(() => scatterEmojis(eventId), [eventId]);
+  const theme = React.useMemo(() => seatingTheme(festive), [festive]);
   // Sorteo en curso (hay sentido de giro pero los marcadores finales todavía no entran): las medialunas y las cartas
   // quedan quietas donde están y el 🧉 desperdigado recorre la mesa, una parada cerca de cada jugador.
   const drawing = !!direction && !revealMarkers;
-  const mateScatter = scatter.find((s) => s.emoji === '🧉');
+  const mateScatter = scatter.find((s) => s.role === 'drink');
   const innerW = body.width - 4; // interior de la mesa (borde de 2 px): las posiciones % del scatter se miden contra él
   const innerH = body.height - 4;
   // Paradas del 🧉: [0] su lugar de partida (la parada del cebador, también antes del sorteo, así no se desliza al empezar) y
   // [1..n] la parada de cada lugar (cerca de ese lugar, sin pisar otros emojis). Con ellas se arma el "mate de ronda"
   // (ver mateSchedule).
-  const mateStops = React.useMemo<MateStop[]>(() => {
+  const orbitStops = React.useMemo<MateStop[]>(() => {
     if (!mateScatter) return [];
     const obstacles = scatter.filter((s) => s !== mateScatter).map((s) => ({ x: s.left * innerW, y: s.top * innerH }));
     const orbit = mateOrbitStops({ n, width: innerW, height: innerH, cellH, sq, obstacles });
     const home = orbit[mateCebadorSeat(eventId, n)] ?? { x: mateScatter.left * innerW, y: mateScatter.top * innerH };
     return [home, ...orbit];
   }, [scatter, mateScatter, eventId, n, innerW, innerH, cellH, sq]);
+  // Copas (Navidraft): una 🍷 sobre la mesa por lugar (x/y = esquina de su caja), debajo de la parada de ese lugar, sin salirse de la mesa.
+  // Se calculan para TODOS los lugares (así los mantecoles las esquivan igual antes y después del sorteo); se dibujan solo las ocupadas.
+  const allCopas = React.useMemo(() => {
+    const out = new Map<number, { x: number; y: number }>();
+    if (!theme.seatExtra || orbitStops.length === 0) return out;
+    for (let seat = 1; seat <= n; seat += 1) {
+      const stop = orbitStops[seat];
+      if (!stop) continue;
+      const cx = stop.x + EMOJI_BOX_PX / 2;
+      const cy = stop.y + EMOJI_BOX_PX / 2 + SPRITE_PX.sidra / 2;
+      out.set(seat, {
+        x: Math.min(Math.max(0, cx - COPA_BOX_PX / 2), Math.max(0, innerW - COPA_BOX_PX)),
+        y: Math.min(Math.max(0, cy - COPA_BOX_PX / 2), Math.max(0, innerH - COPA_BOX_PX)),
+      });
+    }
+    return out;
+  }, [theme.seatExtra, orbitStops, n, innerW, innerH]);
+  const copaPlaces = React.useMemo(
+    () => Array.from(occupants.keys()).flatMap((seat) => (allCopas.has(seat) ? [{ seat, ...allCopas.get(seat)! }] : [])),
+    [allCopas, occupants]
+  );
+  // Paradas de la botella: sirviendo. Queda a la IZQUIERDA de cada copa y el pico (arriba de la botella, inclinada SIDRA_TILT_DEG
+  // hacia la derecha) apunta a la copa. La botella no se recorta: puede salirse de la mesa.
+  const mateStops = React.useMemo<MateStop[]>(() => {
+    if (!theme.seatExtra || allCopas.size === 0) return orbitStops;
+    const L = SPRITE_PX.sidra * SIDRA_NECK_REACH;
+    const tipX = Math.sin((SIDRA_TILT_DEG * Math.PI) / 180) * L;
+    const tipY = Math.cos((SIDRA_TILT_DEG * Math.PI) / 180) * L;
+    const serving = orbitStops.slice(1).map((orbit, i) => {
+      const c = allCopas.get(i + 1);
+      if (!c) return orbit;
+      const bcx = c.x + COPA_BOX_PX / 2 - tipX - 2;
+      const bcy = c.y + COPA_BOX_PX / 2 + tipY - 6;
+      return { x: bcx - EMOJI_BOX_PX / 2, y: bcy - EMOJI_BOX_PX / 2 };
+    });
+    const home = serving[mateCebadorSeat(eventId, n)] ?? orbitStops[0];
+    return [home, ...serving];
+  }, [theme.seatExtra, allCopas, orbitStops, eventId, n]);
+  // Posición (px) y giro de cada sprite desperdigado: los mantecoles se corren de las copas y giran en cualquier ángulo.
+  const spriteSpots = React.useMemo(() => {
+    const copaCenters = Array.from(allCopas.values()).map((c) => ({ x: c.x + COPA_BOX_PX / 2, y: c.y + COPA_BOX_PX / 2 }));
+    // Las cartas 🃏 (emojis en su celda) también son obstáculos: el mantecol no las pisa.
+    const cardCenters = scatter
+      .filter((s) => theme[s.role].kind === 'emoji' && s.role === 'cards')
+      .map((s) => ({ x: s.left * innerW + EMOJI_BOX_PX / 2, y: s.top * innerH + EMOJI_BOX_PX / 2 }));
+    const obstacles = [...copaCenters, ...cardCenters];
+    return scatter.map((s, i) => {
+      const glyph = theme[s.role];
+      if (glyph.kind !== 'sprite' || glyph.name !== 'mantecol') return null;
+      const c = nudgeAwayFrom(
+        { x: s.left * innerW + EMOJI_BOX_PX / 2, y: s.top * innerH + EMOJI_BOX_PX / 2 },
+        obstacles,
+        SPRITE_PX.mantecol * 0.3 + COPA_BOX_PX / 2,
+        { width: innerW, height: innerH }
+      );
+      return { left: c.x - EMOJI_BOX_PX / 2, top: c.y - EMOJI_BOX_PX / 2, rotate: scatterSpin(eventId, i) };
+    });
+  }, [scatter, theme, allCopas, innerW, innerH, eventId]);
   // Primer receptor: al azar, distinto en cada sorteo y estable mientras éste dura (se vuelve a sortear fuera del sorteo).
   const [firstPick, setFirstPick] = useState(() => Math.random());
   useEffect(() => {
@@ -237,9 +370,11 @@ export default function SeatingTable({ eventId, n, occupants, direction, blink, 
     if (mateRunId == null) return null;
     const cebador = mateCebadorSeat(eventId, n);
     const receivers = mateReceivers({ n, direction: mateDirection(direction ?? 'cw', 1), cebador, firstPick });
-    const sch = mateSchedule({ totalMs: mateRunMs, receivers, cebador });
+    const sch = festive
+      ? mateSchedule({ totalMs: mateRunMs, receivers, cebador, cycles: 2, brewShare: 0.6, slideShare: 0.8 })
+      : mateSchedule({ totalMs: mateRunMs, receivers, cebador });
     return { moves: sch.moves, slideMs: sch.slideMs };
-  }, [mateRunId, mateRunMs, n, eventId, direction, firstPick]);
+  }, [mateRunId, mateRunMs, n, eventId, direction, firstPick, festive]);
 
   const slotOf = (zone: SeatSlot['zone'], row = 0) => slots.find((s) => s.zone === zone && s.row === row);
 
@@ -313,33 +448,69 @@ export default function SeatingTable({ eventId, n, occupants, direction, blink, 
         <View style={styles.middle}>
           {layout.perSide > 0 ? col('left') : null}
           <View style={[styles.body, { width: body.width, height: body.height, backgroundColor: pal.bg, borderColor: pal.border }]}>
+            {theme.seatExtra && !(first && revealMarkers)
+              ? copaPlaces.map((c) => (
+                  <Animated.Text
+                    key={`copa-${c.seat}`}
+                    pointerEvents="none"
+                    style={[styles.copa, { left: c.x, top: c.y }, seatFade?.[c.seat - 1] ? { opacity: seatFade[c.seat - 1] } : null]}
+                  >
+                    {theme.seatExtra}
+                  </Animated.Text>
+                ))
+              : null}
             {first && revealMarkers ? (
+              <>
+              {theme.seatExtra ? (
+                <FadeIn style={StyleSheet.absoluteFill}>
+                  <Image
+                    source={SEATING_SPRITES.sidra}
+                    resizeMode="contain"
+                    style={[styles.scatterSprite, { width: SPRITE_PX.sidra, height: SPRITE_PX.sidra, left: innerW * 0.28 - SPRITE_PX.sidra / 2, bottom: 2 }]}
+                  />
+                  <Image
+                    source={SEATING_SPRITES.mantecol}
+                    resizeMode="contain"
+                    style={[styles.scatterSprite, { width: SPRITE_PX.mantecol, height: SPRITE_PX.mantecol, left: innerW * 0.72 - SPRITE_PX.mantecol / 2, bottom: 2, transform: [{ rotate: '-14deg' }] }]}
+                  />
+                </FadeIn>
+              ) : null}
               <FadeIn style={styles.vortexRow}>
                 <Vortex emoji="🃏" color={pal.packs} direction={packDirection(first, 1)} size={vortexSize} active={active} />
                 <Vortex emoji="🧉" color={pal.mate} direction={mateDirection(first, 1)} size={vortexSize} active={active} />
                 <Vortex emoji="🚬" color={pal.mate} direction={mateDirection(first, 1)} size={vortexSize} active={active} />
               </FadeIn>
+              </>
             ) : (
               <>
-                {scatter.map((s, i) =>
-                  drawing && s === mateScatter ? null : (
-                    <Text
+                {scatter.map((s, i) => {
+                  if (drawing && s === mateScatter) return null;
+                  const glyph = theme[s.role];
+                  const place =
+                    // El mate fuera del sorteo ya está en la parada del cebador (en px); el resto, en su celda (%).
+                    s === mateScatter && mateStops.length > 0
+                      ? { left: mateStops[0].x, top: mateStops[0].y }
+                      : { left: `${s.left * 100}%` as const, top: `${s.top * 100}%` as const };
+                  const spot = spriteSpots[i];
+                  const placed = spot ? { left: spot.left, top: spot.top } : place;
+                  const tilt = {
+                    transform: [{ rotate: `${spot ? spot.rotate : glyph.kind === 'sprite' && glyph.name === 'sidra' ? 0 : s.rotate}deg` }],
+                  };
+                  return glyph.kind === 'sprite' ? (
+                    <Image
                       key={i}
-                      style={[
-                        styles.scatter,
-                        // El 🧉 fuera del sorteo ya está en la parada del cebador (en px); el resto, en su celda (%).
-                        s === mateScatter && mateStops.length > 0
-                          ? { left: mateStops[0].x, top: mateStops[0].y }
-                          : { left: `${s.left * 100}%`, top: `${s.top * 100}%` },
-                        { transform: [{ rotate: `${s.rotate}deg` }] },
-                      ]}
-                    >
-                      {s.emoji}
+                      source={SEATING_SPRITES[glyph.name]}
+                      resizeMode="contain"
+                      style={[styles.scatterSprite, { width: SPRITE_PX[glyph.name], height: SPRITE_PX[glyph.name] }, placed, spriteShift(glyph.name), tilt]}
+                    />
+                  ) : (
+                    <Text key={i} style={[styles.scatter, place, tilt]}>
+                      {glyph.text}
                     </Text>
-                  )
-                )}
+                  );
+                })}
                 {drawing && mateScatter && mateStops.length > 0 ? (
-                  <OrbitingMate stops={mateStops} run={mateTimeline} rotate={mateScatter.rotate} />
+                  <OrbitingMate stops={mateStops} run={mateTimeline} rotate={mateScatter.rotate} glyph={theme.drink} />
                 ) : null}
               </>
             )}
@@ -364,10 +535,14 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
-    overflow: 'hidden',
+    // Sin recorte: la sidra se ve completa aunque se salga de la mesa; la mesa va por encima de los lugares vecinos.
+    zIndex: 2,
+    elevation: 2,
   },
   vortexRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 4 },
   scatter: { position: 'absolute', fontSize: 22, lineHeight: 26 },
+  scatterSprite: { position: 'absolute' },
+  copa: { position: 'absolute', width: COPA_BOX_PX, textAlign: 'center', fontSize: COPA_FONT_PX, lineHeight: COPA_BOX_PX },
   cell: { alignItems: 'center' },
   seat: {
     backgroundColor: SEAT_BG,

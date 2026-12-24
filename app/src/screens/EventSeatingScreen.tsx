@@ -26,6 +26,7 @@ import {
   type SeatEntry,
   type SeatingRecord,
 } from '../lib/eventSeatingApi';
+import { isNavidraftFestiveEvent } from '../lib/navidraft';
 import { useTheme, useThemedStyles } from '../theme';
 import type { ThemeColors } from '../theme';
 
@@ -42,6 +43,7 @@ const FADE_IN_STAGGER_MS = 120;
 type EventInfo = {
   name: string;
   workspace_id: string;
+  scheduled_for: string | null;
   draft_started_at: string | null;
   status: string;
   random_seating_enabled: boolean;
@@ -99,7 +101,7 @@ export default function EventSeatingScreen({ route, navigation }: Props) {
     const seq = ++loadSeq.current;
     const { data: ev, error } = await supabase
       .from('draft_events')
-      .select('name, workspace_id, draft_started_at, status, random_seating_enabled, event_organizer_user_id')
+      .select('name, workspace_id, scheduled_for, draft_started_at, status, random_seating_enabled, event_organizer_user_id')
       .eq('id', eventId)
       .maybeSingle();
     if (seq !== loadSeq.current) return;
@@ -135,6 +137,16 @@ export default function EventSeatingScreen({ route, navigation }: Props) {
         manage ? fetchPendingSeating(eventId) : Promise.resolve(null),
       ]);
       if (seq !== loadSeq.current) return;
+      // Los avatares de la mesa se precargan ANTES del primer paint: PlayerAvatar resuelve su sprite sincrónicamente desde el caché
+      // y los lugares no aparecen vacíos hasta que termina cada consulta (no espera más de PRELOAD_TIMEOUT_MS).
+      const seatsToPreload = [...(cur?.seats ?? []), ...(pend?.seats ?? [])];
+      if (seatsToPreload.length > 0) {
+        await preloadAvatars(
+          seatsToPreload.map((s) => ({ participantId: s.participant_id, userId: s.user_id, member: s.member, workspaceId: info.workspace_id })),
+          PRELOAD_TIMEOUT_MS
+        );
+        if (seq !== loadSeq.current) return;
+      }
       setParticipants(rows);
       setCurrent(cur);
       // Con una ruleta o una publicación en curso el pendiente lo maneja onDraw / publish: pisarlo dispararía un segundo publish().
@@ -406,6 +418,8 @@ export default function EventSeatingScreen({ route, navigation }: Props) {
                 // finales quedan fijas (revealFinal -> setRouletteStep(steps)).
                 revealMarkers={mode !== 'animating' || rouletteStep >= rouletteSteps}
                 mateRun={mateRun}
+                // Mesa navideña: la mesa se sortea en 'scheduled', así que manda scheduled_for (con el draft arrancado, draft_started_at). También sandbox.
+                festive={isNavidraftFestiveEvent({ draftStartedAt: event?.draft_started_at, scheduledFor: event?.scheduled_for })}
               />
             )}
           </>

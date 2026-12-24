@@ -8,6 +8,8 @@ import { MTG_COLOR_HEX } from './ColorFlag';
 import { useTheme } from '../theme';
 import { DITTO_TRANSFORM_DURATION_MS } from '../lib/dittoMirror';
 import { rewardOverridesCustom } from '../lib/specialRewardAvatar';
+import { isNavidraftFestiveEvent } from '../lib/navidraft';
+import FestiveBadge from './FestiveBadge';
 import {
   avatarCacheKey,
   avatarFallbackCacheKey,
@@ -53,9 +55,21 @@ const OUTSIDE_EVENT_PALETTE = [
   '#BE185D',
 ];
 
-type AvatarImageCacheEntry = { imageUri: string | null; isShiny: boolean };
+/**
+ * `festive`: el participante está en un evento navideño (Navidraft): lleva el gorro de Papá Noel. Es un dato del participante (que pertenece a un
+ * solo evento), no de la imagen: la URL no cambia, así que el prefetch y el caché de la imagen no se ven afectados.
+ */
+type AvatarImageCacheEntry = { imageUri: string | null; isShiny: boolean; festive: boolean };
 const avatarImageCache = new Map<string, AvatarImageCacheEntry>();
 
+type ParticipantEventRel = { is_official?: boolean | null; scheduled_for?: string | null; draft_started_at?: string | null };
+
+/** ¿El evento de este participante cae en la ventana Navidraft? (decoración: vale también para sandbox). Sin datos del evento: no. */
+function participantIsFestive(rel: ParticipantEventRel | ParticipantEventRel[] | null | undefined): boolean {
+  const ev = relationOne(rel);
+  if (!ev) return false;
+  return isNavidraftFestiveEvent({ draftStartedAt: ev.draft_started_at, scheduledFor: ev.scheduled_for });
+}
 function hashUserIdToAvatarColor(userId: string): string {
   let h = 0;
   for (let i = 0; i < userId.length; i += 1) {
@@ -105,6 +119,11 @@ type Props = {
    * (fundido cruzado + squish + destello) en vez de cambiar de golpe. Sin esto el cambio es directo.
    */
   animateMirror?: boolean;
+  /**
+   * Gorro de Papá Noel (Navidraft). Sin esta prop se calcula solo, desde el evento del participante (`participantId`): los avatares sin
+   * participante (podios, respaldo de grupo) no lo llevan. Con true/false se fuerza.
+   */
+  festive?: boolean;
 };
 
 type GroupAvatarRow = {
@@ -316,6 +335,7 @@ export default function PlayerAvatar({
   isMemberB = false,
   mirrorOf,
   animateMirror = false,
+  festive: festiveProp,
 }: Props) {
   const mirrorPid = mirrorOf?.participantId || undefined;
   const mirrorIsB = !!mirrorOf?.isMemberB;
@@ -347,6 +367,7 @@ export default function PlayerAvatar({
   const [borderColors, setBorderColors] = useState<MtgColor[]>([]);
   const [imageFailed, setImageFailed] = useState(false);
   const [isShiny, setIsShiny] = useState(_initCached?.isShiny ?? false);
+  const [festive, setFestive] = useState(_initCached?.festive ?? false);
   // Transformación de Ditto: sprite anterior (debajo) mientras el nuevo aparece por fundido.
   const [transitionFrom, setTransitionFrom] = useState<{ uri: string; shiny: boolean } | null>(null);
   const [mirrorBurst, setMirrorBurst] = useState(false);
@@ -384,12 +405,14 @@ export default function PlayerAvatar({
                   ? `
                   member_b_rotated_avatar_id,
                   member_b_is_shiny,
+                  draft_events (is_official, scheduled_for, draft_started_at),
                   default_avatars!event_participants_member_b_rotated_avatar_id_fkey (storage_path, storage_path_shiny),
                   participant_colors (color, member)
                 `
                   : `
                   member_b_rotated_avatar_id,
                   member_b_is_shiny,
+                  draft_events (is_official, scheduled_for, draft_started_at),
                   default_avatars!event_participants_member_b_rotated_avatar_id_fkey (storage_path, storage_path_shiny)
                 `
               )
@@ -403,6 +426,7 @@ export default function PlayerAvatar({
                 rotated_avatar_id,
                 is_shiny,
                 special_reward,
+                draft_events (is_official, scheduled_for, draft_started_at),
                 default_avatars!event_participants_rotated_avatar_id_fkey (storage_path, storage_path_shiny),
                 participant_colors (color, member)
               `
@@ -410,6 +434,7 @@ export default function PlayerAvatar({
                 rotated_avatar_id,
                 is_shiny,
                 special_reward,
+                draft_events (is_official, scheduled_for, draft_started_at),
                 default_avatars!event_participants_rotated_avatar_id_fkey (storage_path, storage_path_shiny)
               `
               )
@@ -442,12 +467,14 @@ export default function PlayerAvatar({
       // Recompensa del desbloqueo especial (special_reward): el Pokémon de esta inscripción pisa al avatar custom en este evento.
       let rewardOverride = false;
       let colors: MtgColor[] = [];
+      let festiveFlag = false;
 
       if (!pRes.error && pRes.data) {
         const p = pRes.data as {
           is_shiny?: boolean;
           special_reward?: string | null;
           member_b_is_shiny?: boolean | null;
+          draft_events?: ParticipantEventRel | ParticipantEventRel[] | null;
           default_avatars?: {
             storage_path: string;
             storage_path_shiny?: string | null;
@@ -458,6 +485,7 @@ export default function PlayerAvatar({
           participant_colors?: { color: string; member?: string | null } | { color: string; member?: string | null }[] | null;
         };
         shinyFlag = isMemberB ? !!p.member_b_is_shiny : !!p.is_shiny;
+        festiveFlag = participantIsFestive(p.draft_events);
         let spriteDa = relationOne(p.default_avatars);
         if (mirrorPid && !mRes.error && mRes.data) {
           // Si el espejo no tiene Pokémon (o la consulta falla) se queda el sprite propio.
@@ -532,7 +560,7 @@ export default function PlayerAvatar({
       }
 
       if (key) {
-        avatarImageCache.set(key, { imageUri: uri, isShiny: shinyFlag });
+        avatarImageCache.set(key, { imageUri: uri, isShiny: shinyFlag, festive: festiveFlag });
       }
 
       // Transformación Ditto -> sprite del rival: sólo si el espejo recién aparece y el sprite realmente cambia.
@@ -582,6 +610,7 @@ export default function PlayerAvatar({
           if (shinyFlag) setMirrorBurst(true);
         });
       }
+      setFestive(festiveFlag);
       setImageUri(uri);
       setBorderColors(colors);
       setLoading(false);
@@ -615,6 +644,8 @@ export default function PlayerAvatar({
     if (!showPlaceholder && imageUri) displayedRef.current = { uri: imageUri, shiny: spriteIsShiny };
   }, [showPlaceholder, imageUri, spriteIsShiny]);
   const fontSize = Math.max(10, Math.round(diameter * 0.42));
+  // Gorro navideño: nunca fuera de un evento (outsideEvent), y por defecto solo con participante.
+  const showHat = !outsideEvent && (festiveProp ?? festive);
 
   const T_p = strokeW - 2 * rStroke;
   const Rgt_p = strokeH - 2 * rStroke;
@@ -803,6 +834,7 @@ export default function PlayerAvatar({
           </View>
         )}
       </View>
+      {showHat ? <FestiveBadge diameter={diameter} offsetTop={bw} /> : null}
       <ShinyStarBurst active={playShinyBurst} outerSize={outer} />
     </View>
   );
@@ -813,6 +845,7 @@ export type PreloadAvatarSeat = { participantId: string; userId: string; member:
 
 type PreloadDefaultAvatar = { storage_path: string; storage_path_shiny?: string | null };
 type PreloadAvatarRow = {
+  draft_events?: ParticipantEventRel | ParticipantEventRel[] | null;
   is_shiny?: boolean;
   special_reward?: string | null;
   member_b_is_shiny?: boolean | null;
@@ -835,14 +868,14 @@ async function preloadAvatar(seat: PreloadAvatarSeat): Promise<void> {
       ? supabase
           .from('event_participants')
           .select(
-            'member_b_rotated_avatar_id, member_b_is_shiny, default_avatars!event_participants_member_b_rotated_avatar_id_fkey (storage_path, storage_path_shiny)'
+            'member_b_rotated_avatar_id, member_b_is_shiny, draft_events (is_official, scheduled_for, draft_started_at), default_avatars!event_participants_member_b_rotated_avatar_id_fkey (storage_path, storage_path_shiny)'
           )
           .eq('id', seat.participantId)
           .maybeSingle()
       : supabase
           .from('event_participants')
           .select(
-            'rotated_avatar_id, is_shiny, special_reward, default_avatars!event_participants_rotated_avatar_id_fkey (storage_path, storage_path_shiny)'
+            'rotated_avatar_id, is_shiny, special_reward, draft_events (is_official, scheduled_for, draft_started_at), default_avatars!event_participants_rotated_avatar_id_fkey (storage_path, storage_path_shiny)'
           )
           .eq('id', seat.participantId)
           .maybeSingle();
@@ -884,7 +917,7 @@ async function preloadAvatar(seat: PreloadAvatarSeat): Promise<void> {
     let uri: string | null = null;
     if (source.kind === 'custom' && source.path) uri = avatarPublicUrl(source.path);
     else if (source.path) uri = defaultAvatarPublicUrl(source.path);
-    entry = { imageUri: uri, isShiny: source.kind === 'group' ? groupShiny : shiny };
+    entry = { imageUri: uri, isShiny: source.kind === 'group' ? groupShiny : shiny, festive: participantIsFestive(p?.draft_events) };
     avatarImageCache.set(key, entry);
   }
   if (entry.imageUri) {
@@ -931,6 +964,7 @@ export function RouletteAvatar({
   const entry = key != null ? avatarImageCache.get(key) : undefined;
   const rInner = diameter * CORNER_RATIO;
   const shiny = !!entry?.isShiny;
+  const showHat = !!entry?.festive;
   const clip = { left: 0, top: 0, width: diameter, height: diameter, borderRadius: rInner, zIndex: 1 };
   return (
     <View style={{ width: diameter, height: diameter }}>
@@ -954,6 +988,7 @@ export function RouletteAvatar({
           </View>
         )}
       </View>
+      {showHat ? <FestiveBadge diameter={diameter} /> : null}
     </View>
   );
 }
