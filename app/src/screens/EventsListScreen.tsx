@@ -26,6 +26,8 @@ import { seasonAccentColor } from '../lib/seasonColors';
 import { formatEventMode } from '../lib/eventMode';
 import { hierarchicalHeaderBack } from '../navigation/hierarchicalBack';
 import SeasonMedallion from '../components/SeasonMedallion';
+import FestiveBadge from '../components/FestiveBadge';
+import { isNavidraftFestiveEvent } from '../lib/navidraft';
 import { useTheme, useThemedStyles } from '../theme';
 import type { ThemeColors } from '../theme';
 
@@ -46,7 +48,20 @@ type EventRow = {
   venue_id: string | null;
   champion_user_id: string | null;
   has_shiny_participant: boolean;
+  is_official: boolean;
 };
+
+/** Precarga imágenes remotas sin esperar más de `timeoutMs` ni rechazar nunca. */
+async function prefetchImages(uris: (string | null | undefined)[], timeoutMs: number): Promise<void> {
+  const list = Array.from(new Set(uris.filter((u): u is string => !!u)));
+  if (list.length === 0) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, timeoutMs);
+  });
+  await Promise.race([Promise.all(list.map((u) => Image.prefetch(u).catch(() => false))), timeout]);
+  if (timer) clearTimeout(timer);
+}
 
 function relationOne<T>(rel: T | T[] | null | undefined): T | null {
   if (rel == null) return null;
@@ -90,7 +105,7 @@ export default function EventsListScreen({ navigation, route }: Props) {
     const [eventsRes, cubesRes, venuesRes, calendarRes] = await Promise.all([
       supabase
         .from('draft_events')
-        .select('id, name, scheduled_for, draft_started_at, status, event_type, competition_format, match_format, top_size, topcut_format, cube_id, venue_id, champion_user_id, has_shiny_participant')
+        .select('id, name, scheduled_for, draft_started_at, status, event_type, competition_format, match_format, top_size, topcut_format, cube_id, venue_id, champion_user_id, has_shiny_participant, is_official')
         .eq('workspace_id', workspaceId)
         .is('deleted_at', null)
         .order('scheduled_for', { ascending: false }),
@@ -207,8 +222,6 @@ export default function EventsListScreen({ navigation, route }: Props) {
         }
         avatarMap[e.id] = uri;
       }
-      setChampionAvatars(avatarMap);
-      setChampionNames(nameMap);
 
       type MbDefaultAvatarRow = { id: string; storage_path: string; storage_path_shiny?: string | null };
       const memberBUidByEventId: Record<string, string> = {};
@@ -264,6 +277,10 @@ export default function EventsListScreen({ navigation, route }: Props) {
           memberBAvatarMap[eid] = mbUri;
         }
       }
+      // Las imágenes del campeón se bajan ANTES de pintarlas: sin esto el círculo aparece vacío (solo la C) hasta que termina la descarga.
+      await prefetchImages([...Object.values(avatarMap), ...Object.values(memberBAvatarMap)], 2500);
+      setChampionAvatars(avatarMap);
+      setChampionNames(nameMap);
       setChampionMemberBAvatars(memberBAvatarMap);
     } else {
       setChampionAvatars({});
@@ -366,6 +383,8 @@ export default function EventsListScreen({ navigation, route }: Props) {
           const champUri = item.champion_user_id ? championAvatars[item.id] : null;
           const champName = item.champion_user_id ? championNames[item.id] : null;
           const champMemberBUri = item.event_type === 'two_headed_giant' ? (championMemberBAvatars[item.id] ?? null) : null;
+          // Gorro de Papá Noel sobre el campeón: evento en la ventana Navidraft (decoración: también sandbox).
+          const festive = isNavidraftFestiveEvent({ draftStartedAt: item.draft_started_at, scheduledFor: item.scheduled_for });
           const showShinyCup =
             (item.status === 'completed' || item.status === 'concluded') && item.has_shiny_participant && !!champUri;
           // La barra de la estación se arma por filas: cada una dibuja su tramo, incluido el espacio hasta la siguiente.
@@ -418,6 +437,7 @@ export default function EventsListScreen({ navigation, route }: Props) {
                               </View>
                             ) : null}
                             <View>
+                              {festive ? <FestiveBadge diameter={30} /> : null}
                               <Image
                                 source={{ uri: champUri }}
                                 style={[styles.champAvatarSmall, showShinyCup && styles.champAvatarShinyRing]}
@@ -427,6 +447,7 @@ export default function EventsListScreen({ navigation, route }: Props) {
                               </View>
                             </View>
                             <View style={{ marginLeft: 2 }}>
+                              {festive ? <FestiveBadge diameter={30} /> : null}
                               <Image source={{ uri: champMemberBUri }} style={styles.champAvatarSmall} />
                               <View style={styles.champBadgeSmall}>
                                 <Text style={styles.champBadgeSmallText}>C</Text>
@@ -439,8 +460,9 @@ export default function EventsListScreen({ navigation, route }: Props) {
                               source={{ uri: champUri }}
                               style={[styles.champAvatar, showShinyCup && styles.champAvatarShinyRing]}
                             />
+                            {festive ? <FestiveBadge diameter={34} offsetTop={2} /> : null}
                             {showShinyCup ? (
-                              <View style={styles.shinyCupMark} accessibilityLabel="Copa Shiny">
+                              <View style={[styles.shinyCupMark, festive && styles.shinyCupMarkSide]} accessibilityLabel="Copa Shiny">
                                 <Text style={styles.shinyCupMarkTxt}>✨</Text>
                               </View>
                             ) : null}
@@ -554,6 +576,8 @@ const createStyles = (c: ThemeColors) =>
       right: 0,
       alignItems: 'center',
     },
+    // Con el gorro navideño puesto, el ✨ de la Copa Shiny se corre a la derecha para no taparse con él.
+    shinyCupMarkSide: { left: undefined, right: -8, alignSelf: 'flex-end', width: 16 },
     shinyCupMarkTxt: {
       fontSize: 14,
       lineHeight: 16,

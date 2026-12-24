@@ -1,6 +1,7 @@
 /**
  * Medidas y adornos de la pantalla de la mesa (sorteo de lugares): lógica pura, sin React.
- *  - scatterEmojis: 🥐/🃏/🧉 desperdigados sobre la mesa antes del sorteo, determinísticos por id de evento.
+ *  - scatterEmojis: 🥐/🃏/🧉 desperdigados sobre la mesa antes del sorteo, determinísticos por id de evento. Cada uno tiene un ROL
+ *    (pastry/cards/drink): las posiciones salen solo del id del evento; qué se dibuja en cada rol lo decide seatingTheme.
  *  - tableBodySize: ancho y alto de la mesa según la cantidad de lugares.
  *  - circuitArrows: flechas curvas que envuelven la mesa en forma de óvalo.
  */
@@ -33,7 +34,48 @@ export const SCATTER_ROWS = 4;
 /** Celdas (col,row) del centro: quedan libres para los vórtices del sorteo. */
 const CENTER_CELLS = new Set(['1,1', '1,2']);
 
+/** Qué es cada cosa sobre la mesa, sin importar cómo se dibuje: la medialuna, las cartas y el mate. */
+export type ScatterRole = 'pastry' | 'cards' | 'drink';
+
+/** Sprites propios de la mesa navideña (app/assets/table/). El componente los resuelve a su require. */
+export type SeatingSpriteName = 'mantecol' | 'sidra';
+export type SeatingGlyph = { kind: 'emoji'; text: string } | { kind: 'sprite'; name: SeatingSpriteName };
+
+export type SeatingTheme = {
+  pastry: SeatingGlyph;
+  cards: SeatingGlyph;
+  /** Lo que orbita durante el sorteo (el mate; en Navidraft, la botella de sidra, que además gira). */
+  drink: SeatingGlyph;
+  /** Emoji que se suma al lado de cada jugador sentado (🍷 en Navidraft); null = ninguno. */
+  seatExtra: string | null;
+};
+
+const CLASSIC_THEME: SeatingTheme = {
+  pastry: { kind: 'emoji', text: '🥐' },
+  cards: { kind: 'emoji', text: '🃏' },
+  drink: { kind: 'emoji', text: '🧉' },
+  seatExtra: null,
+};
+
+const NAVIDRAFT_THEME: SeatingTheme = {
+  pastry: { kind: 'sprite', name: 'mantecol' },
+  cards: { kind: 'emoji', text: '🃏' },
+  drink: { kind: 'sprite', name: 'sidra' },
+  seatExtra: '🍷',
+};
+
+/**
+ * Tema de la mesa. Solo cambia QUÉ se dibuja en cada rol, nunca dónde: las posiciones, las órbitas y los tiempos no dependen del tema.
+ * El vórtice final (🃏 🧉 🚬) no es parte del tema: es igual siempre.
+ */
+export function seatingTheme(isNavidraft: boolean): SeatingTheme {
+  return isNavidraft ? NAVIDRAFT_THEME : CLASSIC_THEME;
+}
+
 export type ScatterEmoji = {
+  /** Rol del elemento (medialuna, cartas o mate); el glifo que se dibuja sale de seatingTheme(role). */
+  role: ScatterRole;
+  /** Emoji del tema clásico para ese rol. */
   emoji: '🥐' | '🃏' | '🧉';
   /** Esquina superior izquierda como fracción (0..1) del ancho/alto de la mesa. */
   left: number;
@@ -59,6 +101,7 @@ export function scatterEmojis(eventId: string): ScatterEmoji[] {
     ...Array.from({ length: cards }, () => '🃏' as const),
     '🧉',
   ];
+  const ROLE_OF: Record<ScatterEmoji['emoji'], ScatterRole> = { '🥐': 'pastry', '🃏': 'cards', '🧉': 'drink' };
   // Mezcla de Fisher-Yates de las celdas disponibles y de los emojis.
   const cells: { col: number; row: number }[] = [];
   for (let row = 0; row < SCATTER_ROWS; row += 1) {
@@ -79,6 +122,7 @@ export function scatterEmojis(eventId: string): ScatterEmoji[] {
     const jx = rng() * 0.12; // fracción de la celda
     const jy = rng() * 0.12;
     return {
+      role: ROLE_OF[emoji],
       emoji,
       col,
       row,
@@ -87,6 +131,39 @@ export function scatterEmojis(eventId: string): ScatterEmoji[] {
       rotate: Math.round((rng() - 0.5) * 40),
     };
   });
+}
+
+/** Ángulo (0-359°) al azar pero estable por evento y por posición: para los sprites que van girados en cualquier dirección. */
+export function scatterSpin(eventId: string, index: number): number {
+  return hash32(`giro:${eventId}:${index}`) % 360;
+}
+
+/**
+ * Si `p` está a menos de `radius` de algún obstáculo, devuelve el punto libre MÁS CERCANO (búsqueda en grilla de `step` px dentro de
+ * `bounds`); si ya está libre, o no hay ninguno libre, lo devuelve tal cual.
+ */
+export function nudgeAwayFrom(
+  p: MateStop,
+  obstacles: MateStop[],
+  radius: number,
+  bounds: { width: number; height: number },
+  step = 8
+): MateStop {
+  const clear = (q: MateStop) => obstacles.every((o) => Math.hypot(o.x - q.x, o.y - q.y) >= radius);
+  if (clear(p)) return p;
+  let best: MateStop | null = null;
+  let bestD = Infinity;
+  for (let x = 0; x <= bounds.width; x += step) {
+    for (let y = 0; y <= bounds.height; y += step) {
+      const q = { x, y };
+      const d = Math.hypot(x - p.x, y - p.y);
+      if (d < bestD && clear(q)) {
+        best = q;
+        bestD = d;
+      }
+    }
+  }
+  return best ?? p;
 }
 
 // ── Órbita del 🧉 durante el sorteo ───────────────────────────────────────────────────────────────────────────────
@@ -211,19 +288,28 @@ export type MateMove = {
  * (justo al final de cebar), y "tomar" (60%) es el rato que queda cerca del receptor. Si el receptor es el propio cebador no
  * hay ida (y no hay vuelta en el ciclo siguiente). Todos los deslizamientos duran `slideMs` y no se solapan.
  */
-export function mateSchedule(opts: { totalMs: number; receivers: number[]; cebador: number }): {
+export function mateSchedule(opts: {
+  totalMs: number;
+  receivers: number[];
+  cebador: number;
+  /** Ciclos (receptores servidos) en que se reparte el tiempo; menos ciclos = recorrido más lento. Por defecto MATE_CYCLES. */
+  cycles?: number;
+  brewShare?: number;
+  slideShare?: number;
+}): {
   moves: MateMove[];
   cycleMs: number;
   brewMs: number;
   takeMs: number;
   slideMs: number;
 } {
-  const cycleMs = Math.max(0, opts.totalMs) / MATE_CYCLES;
-  const brewMs = cycleMs * MATE_BREW_SHARE;
+  const cycles = opts.cycles ?? MATE_CYCLES;
+  const cycleMs = Math.max(0, opts.totalMs) / cycles;
+  const brewMs = cycleMs * (opts.brewShare ?? MATE_BREW_SHARE);
   const takeMs = cycleMs - brewMs;
-  const slideMs = Math.floor(brewMs * MATE_SLIDE_SHARE);
+  const slideMs = Math.floor(brewMs * (opts.slideShare ?? MATE_SLIDE_SHARE));
   const moves: MateMove[] = [];
-  opts.receivers.forEach((receiver, k) => {
+  opts.receivers.slice(0, cycles).forEach((receiver, k) => {
     const base = k * cycleMs;
     const prev = k === 0 ? opts.cebador : opts.receivers[k - 1];
     if (prev !== opts.cebador) moves.push({ at: base, seat: opts.cebador });

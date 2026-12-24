@@ -3,7 +3,7 @@ import { register } from 'node:module';
 // seatingLayout.ts importa './eventSeating' sin extensión: se resuelve a .ts sólo para este test.
 register('data:text/javascript,' + encodeURIComponent("export async function resolve(s,c,n){ try { return await n(s,c); } catch(e){ if (s.startsWith('.') && !/\.\w+$/.test(s)) return n(s+'.ts',c); throw e; } }"));
 const {
-  scatterEmojis, SCATTER_COLS, SCATTER_ROWS, tableBodySize, tableAspect, circuitArrows, insideOval, BODY_MIN_W, BODY_MAX_W,
+  scatterEmojis, seatingTheme, mateOrbitStops, SCATTER_COLS, SCATTER_ROWS, tableBodySize, tableAspect, circuitArrows, insideOval, BODY_MIN_W, BODY_MAX_W,
 } = await import('../src/lib/seatingLayout.ts');
 
 let fails = 0;
@@ -43,6 +43,55 @@ const ok = (c, m) => { if (!c) fails += 1; console.log((c ? 'OK   ' : 'FAIL ') +
   ok(layouts.size > 350, `ids distintos dan distribuciones distintas (${layouts.size} de 400)`);
   ok(JSON.stringify(scatterEmojis('a')) !== JSON.stringify(scatterEmojis('b')), 'dos ids concretos difieren');
   ok(scatterEmojis('').length >= 5 && scatterEmojis(undefined ?? 'x').length >= 5, 'ids raros no rompen');
+}
+
+// ── Tema navideño de la mesa (seatingTheme): cambia QUÉ se dibuja, nunca DÓNDE ───────────────────────────────
+{
+  const classic = seatingTheme(false);
+  const navi = seatingTheme(true);
+  ok(classic.pastry.kind === 'emoji' && classic.pastry.text === '🥐' && classic.cards.text === '🃏' && classic.drink.text === '🧉' && classic.seatExtra === null,
+    'tema clásico: 🥐 🃏 🧉 y nada al lado de los jugadores');
+  ok(navi.pastry.kind === 'sprite' && navi.pastry.name === 'mantecol', 'tema navideño: las medialunas pasan a mantecol');
+  ok(navi.drink.kind === 'sprite' && navi.drink.name === 'sidra', 'tema navideño: el mate que orbita pasa a la botella de sidra');
+  ok(navi.cards.kind === 'emoji' && navi.cards.text === '🃏', 'tema navideño: las cartas 🃏 quedan');
+  ok(navi.seatExtra === '🍷', 'tema navideño: 🍷 sobre la mesa por jugador');
+
+  // Los roles son 1 a 1 con los emojis clásicos, y el tema resuelve un glifo para cada uno.
+  const ROLE = { '🥐': 'pastry', '🃏': 'cards', '🧉': 'drink' };
+  let rolesOk = true, themedOk = true;
+  for (let i = 0; i < 300; i += 1) {
+    for (const x of scatterEmojis(`evento-${i}`)) {
+      if (x.role !== ROLE[x.emoji]) rolesOk = false;
+      for (const t of [classic, navi]) if (!t[x.role] || !['emoji', 'sprite'].includes(t[x.role].kind)) themedOk = false;
+    }
+  }
+  ok(rolesOk, 'cada elemento tiene el rol que le corresponde a su emoji clásico (🥐 pastry, 🃏 cards, 🧉 drink)');
+  ok(themedOk, 'ambos temas resuelven un glifo para todos los roles');
+
+  // Las posiciones del sorteo y la órbita del que "orbita" salen de datos que no incluyen el tema: idénticas con y sin él.
+  // (scatterEmojis y mateOrbitStops no reciben el tema; se comprueba que lo que usa el dibujo —cantidades por rol, celdas y
+  // paradas— es el mismo para cualquier id y cualquier tamaño de mesa.)
+  let samePos = true;
+  for (let i = 0; i < 100; i += 1) {
+    const a = scatterEmojis(`mesa-${i}`);
+    const b = scatterEmojis(`mesa-${i}`);
+    if (JSON.stringify(a.map((x) => [x.role, x.col, x.row, x.left, x.top, x.rotate])) !== JSON.stringify(b.map((x) => [x.role, x.col, x.row, x.left, x.top, x.rotate]))) samePos = false;
+    for (const n of [4, 7, 12]) {
+      const obstacles = a.filter((x) => x.role !== 'drink').map((x) => ({ x: x.left * 280, y: x.top * 260 }));
+      const o1 = mateOrbitStops({ n, width: 280, height: 260, cellH: 60, sq: 48, obstacles });
+      const o2 = mateOrbitStops({ n, width: 280, height: 260, cellH: 60, sq: 48, obstacles });
+      if (JSON.stringify(o1) !== JSON.stringify(o2) || o1.length !== n) samePos = false;
+    }
+  }
+  ok(samePos, 'posiciones del sorteo y paradas de la órbita iguales (4, 7 y 12 jugadores), sin depender del tema');
+
+  // Los sprites existen, son PNG RGBA de 128x128 (color type 6, 8 bits).
+  const { readFileSync } = await import('node:fs');
+  for (const name of ['mantecol', 'sidra']) {
+    const d = readFileSync(new URL(`../assets/table/${name}.png`, import.meta.url));
+    const w = d.readUInt32BE(16), h = d.readUInt32BE(20);
+    ok(w === 128 && h === 128 && d[24] === 8 && d[25] === 6, `sprite ${name}.png: 128x128 RGBA (${w}x${h}, ${d[24]} bits, tipo ${d[25]})`);
+  }
 }
 
 // ── Tamaño de la mesa ────────────────────────────────────────────────────────────────────────────────────────
@@ -100,6 +149,16 @@ const ok = (c, m) => { if (!c) fails += 1; console.log((c ? 'OK   ' : 'FAIL ') +
   const t = circuitArrows(290, 400, 'cw', { count: 4 });
   ok(t.every((a) => a.head[0] === a.points[a.points.length - 1]), 'la punta está al final del arco en el sentido de giro');
   ok(circuitArrows(290, 400, 'cw', { count: 9 }).length === 4 && circuitArrows(290, 400, 'cw', { count: 1 }).length === 3, 'la cantidad se acota a 3-4');
+}
+
+// ── nudgeAwayFrom / scatterSpin ──
+{
+  const { nudgeAwayFrom, scatterSpin } = await import('../src/lib/seatingLayout.ts');
+  const free = nudgeAwayFrom({ x: 10, y: 10 }, [{ x: 100, y: 100 }], 40, { width: 150, height: 200 });
+  ok(free.x === 10 && free.y === 10, 'nudge: libre queda igual');
+  const moved = nudgeAwayFrom({ x: 100, y: 100 }, [{ x: 100, y: 100 }], 40, { width: 150, height: 200 });
+  ok(Math.hypot(moved.x - 100, moved.y - 100) >= 40 && moved.x >= 0 && moved.x <= 150, 'nudge: sale del radio y queda dentro');
+  ok(scatterSpin('e1', 0) === scatterSpin('e1', 0) && scatterSpin('e1', 0) !== scatterSpin('e1', 1), 'giro: estable y distinto por posición');
 }
 
 console.log(fails === 0 ? '\nTODO OK' : `\n${fails} FALLOS`);
