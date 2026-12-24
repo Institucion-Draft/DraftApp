@@ -20,6 +20,7 @@ import type { MainStackParamList } from '../navigation/mainStackParams';
 import { hierarchicalHeaderBack } from '../navigation/hierarchicalBack';
 import { avatarPublicUrl } from '../lib/avatarUrl';
 import PlayerAvatar from '../components/PlayerAvatar';
+import { NavidraftGiftBadge, NavidraftGiftModals, useNavidraftGifts } from '../components/NavidraftGift';
 import UnseenDot from '../components/UnseenDot';
 import { hasUnseenEventAchievements } from '../lib/achievements';
 import type { MtgColor } from '../lib/database.types';
@@ -223,6 +224,8 @@ export default function EventDetailScreen({ route, navigation }: Props) {
   const [cancelledHasMatches, setCancelledHasMatches] = useState<boolean | null>(null);
   const [isWorkspaceMember, setIsWorkspaceMember] = useState(false);
   const [myUserId, setMyUserId] = useState<string | null>(null);
+  // Regalo de Navidraft (fase 4): estado de todos los participantes + el mío; los modales van al final del render.
+  const giftCtl = useNavidraftGifts({ eventId, isFocused, myUserId, draftEnded: !!event?.draft_ended_at });
   const myGender = useMyGender();
   /** Sorteo de lugares publicado (vigente u obsoleto); null si no hay o el toggle está OFF. */
   const [seatingState, setSeatingState] = useState<{ is_current: boolean } | null>(null);
@@ -2116,6 +2119,10 @@ export default function EventDetailScreen({ route, navigation }: Props) {
                       ) : null}
                     </View>
                   </View>
+                  <View style={[styles.giftSlot, rowHasPosta && styles.giftSlotPosta]}>
+                    <NavidraftGiftBadge ctl={giftCtl} userId={p.user_id} />
+                    <NavidraftGiftBadge ctl={giftCtl} userId={p.member_b_user_id} />
+                  </View>
                   {rowHasPosta ? (
                     <View style={styles.postaBadge}>
                       <Text style={styles.postaBadgeText}>O</Text>
@@ -2192,6 +2199,9 @@ export default function EventDetailScreen({ route, navigation }: Props) {
                         </View>
                       ) : null}
                     </View>
+                  </View>
+                  <View style={[styles.giftSlot, rowHasPosta && styles.giftSlotPosta]}>
+                    <NavidraftGiftBadge ctl={giftCtl} userId={p.user_id} />
                   </View>
                   {rowHasPosta ? (
                     <View style={styles.postaBadge}>
@@ -2300,6 +2310,8 @@ export default function EventDetailScreen({ route, navigation }: Props) {
           </TouchableOpacity>
         </View>
       ) : null}
+
+      <NavidraftGiftModals ctl={giftCtl} />
 
       <Modal
         visible={delegateModalVisible}
@@ -2516,6 +2528,9 @@ const createStyles = (c: ThemeColors) =>
       marginRight: 10,
     },
     participantBody: { flex: 1, minWidth: 0 },
+    // Regalo de Navidraft: a la derecha del box, sin pegarse al borde; en filas con la "O" de la posta se corre más a la izquierda para no taparla.
+    giftSlot: { flexDirection: 'row', alignItems: 'flex-start', gap: 6, marginLeft: 8, marginRight: 10 },
+    giftSlotPosta: { marginRight: 26 },
     participantName: { fontSize: 15, fontWeight: '700', color: c.text, marginBottom: 2 },
     participantNameRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
     championRow: {
