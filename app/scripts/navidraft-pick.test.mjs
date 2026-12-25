@@ -1,0 +1,26 @@
+import assert from 'node:assert/strict';
+import { isPickKind, pickTitle, candidateSpritePath, DIE_FIVE_POSITIONS, diePosition, pickLayout, coinTargetDegrees, pickConfirmTitle } from '../src/lib/navidraftPick.ts';
+import { isSpecialReward, rewardOverridesCustom, effectiveHasCustomAvatar } from '../src/lib/specialRewardAvatar.ts';
+
+assert.equal(isPickKind('pick_pokemon'), true);
+assert.equal(isPickKind('pick_festive'), true);
+assert.equal(isPickKind('shiny50'), false);
+assert.equal(pickTitle('pick_pokemon'), 'Elegí tu pokemón de hoy');
+assert.equal(pickTitle('pick_festive'), 'Elegí tu no-pokemón de hoy');
+assert.equal(pickConfirmTitle('Pikachu'), '¿Elegir a Pikachu?');
+assert.equal(candidateSpritePath({ is_shiny: true, storage_path: 'a', storage_path_shiny: 'b' }), 'b');
+assert.equal(candidateSpritePath({ is_shiny: true, storage_path: 'a', storage_path_shiny: null }), 'a');
+assert.equal(candidateSpritePath({ is_shiny: false, storage_path: 'a', storage_path_shiny: 'b' }), 'a');
+assert.equal(DIE_FIVE_POSITIONS.length, 5);
+assert.equal(pickLayout('pick_pokemon', 390).sprite, 90);
+assert.ok(pickLayout('pick_festive', 390).sprite >= 1.25 * pickLayout('pick_pokemon', 390).sprite);
+assert.ok(pickLayout('pick_festive', 360).sprite <= 125);
+assert.deepEqual(diePosition(2, 300, 60), { left: 120, top: 120 });
+assert.equal(coinTargetDegrees(false) % 360, 0);
+assert.equal(coinTargetDegrees(true) % 360, 180);
+for (const v of ['shiny', 'ditto', 'nav_shiny50', 'nav_pick_pokemon', 'nav_pick_festive']) assert.equal(isSpecialReward(v), true, v);
+for (const v of [null, undefined, 'x', 'nav_otro']) assert.equal(isSpecialReward(v), false, String(v));
+assert.equal(rewardOverridesCustom({ specialReward: 'nav_pick_festive', hasSprite: true }), true);
+assert.equal(rewardOverridesCustom({ specialReward: 'nav_pick_festive', hasSprite: true, isMemberB: true }), false);
+assert.equal(effectiveHasCustomAvatar(true, 'nav_shiny50'), false);
+console.log('navidraft-pick: OK');

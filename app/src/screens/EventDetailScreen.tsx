@@ -21,6 +21,9 @@ import { hierarchicalHeaderBack } from '../navigation/hierarchicalBack';
 import { avatarPublicUrl } from '../lib/avatarUrl';
 import PlayerAvatar from '../components/PlayerAvatar';
 import { NavidraftGiftBadge, NavidraftGiftModals, useNavidraftGifts } from '../components/NavidraftGift';
+import { NavidraftPickModal, NavidraftCoinModal, type CoinResult } from '../components/NavidraftPickModals';
+import { fetchPickCandidates, choosePickCandidate, fetchMyConsumedReward } from '../lib/navidraftPickApi';
+import type { PickCandidate } from '../lib/navidraftPick';
 import UnseenDot from '../components/UnseenDot';
 import { hasUnseenEventAchievements } from '../lib/achievements';
 import type { MtgColor } from '../lib/database.types';
@@ -1309,8 +1312,51 @@ export default function EventDetailScreen({ route, navigation }: Props) {
     ? `Falta ${missingStartRequirements.join(', ')}`
     : '';
 
+  // Premio de Navidraft al inscribirse (0181). Si el premio es de ELEGIR, la inscripción se confirma solo cuando elige: se piden las
+  // candidatas (persistidas), se muestra el modal ANTES del insert, se guarda la elección y recién ahí se inserta. Si cierra el modal o
+  // la app, no queda inscripto y el premio queda intacto. Sin modal posible (organizador / app vieja) el servidor elige al azar.
+  const [pickState, setPickState] = useState<{ candidates: PickCandidate[]; busy: boolean } | null>(null);
+  const pickResolver = useRef<((c: PickCandidate | null) => void) | null>(null);
+  const [coinResult, setCoinResult] = useState<CoinResult | null>(null);
+  const askPick = (candidates: PickCandidate[]) =>
+    new Promise<PickCandidate | null>((resolve) => {
+      pickResolver.current = resolve;
+      setPickState({ candidates, busy: false });
+    });
+  const finishPick = (c: PickCandidate | null) => {
+    const r = pickResolver.current;
+    pickResolver.current = null;
+    r?.(c);
+  };
+
   const insertMyRegistration = async () => {
     if (!event || !myUserId) return;
+    try {
+      let candidates: PickCandidate[] = [];
+      try {
+        candidates = await fetchPickCandidates(event.id);
+      } catch {
+        candidates = []; // servidor sin la 0181: inscripción normal
+      }
+      if (candidates.length > 0) {
+        const picked = await askPick(candidates);
+        if (!picked) {
+          setPickState(null);
+          return;
+        }
+        try {
+          await choosePickCandidate(event.id, picked.avatar_id);
+        } catch (e) {
+          setPickState(null);
+          Alert.alert('No se pudo guardar tu elección', (e as { message?: string })?.message ?? 'Probá de nuevo.');
+          return;
+        }
+        setPickState(null);
+      }
+    } catch {
+      setPickState(null);
+      return;
+    }
     // rotated_avatar_id, is_shiny (1/4096) y has_shiny_participant los asigna assign_rotated_avatar (trigger).
     const { error } = await supabase.from('event_participants').insert({
       event_id: event.id,
@@ -1328,6 +1374,12 @@ export default function EventDetailScreen({ route, navigation }: Props) {
         return;
       }
       Alert.alert('Error', error.message ?? 'No se pudo completar la inscripción.');
+      return;
+    }
+    // shiny50: la moneda va PRIMERO (antes de que el box muestre el Pokémon asignado); el box se recarga al cerrarla.
+    const got = await fetchMyConsumedReward(event.id, myUserId);
+    if (got?.special_reward === 'nav_shiny50') {
+      setCoinResult({ name: got.name, is_shiny: got.is_shiny, storage_path: got.storage_path, storage_path_shiny: got.storage_path_shiny });
       return;
     }
     await load();
@@ -2312,6 +2364,14 @@ export default function EventDetailScreen({ route, navigation }: Props) {
       ) : null}
 
       <NavidraftGiftModals ctl={giftCtl} />
+      <NavidraftPickModal
+        visible={pickState != null}
+        candidates={pickState?.candidates ?? []}
+        busy={pickState?.busy ?? false}
+        onChoose={(c) => finishPick(c)}
+        onCancel={() => finishPick(null)}
+      />
+      <NavidraftCoinModal result={coinResult} onClose={() => { setCoinResult(null); void load(); }} />
 
       <Modal
         visible={delegateModalVisible}

@@ -4,10 +4,18 @@
  * si corresponde) y ese Pokémon se muestra POR ENCIMA del avatar custom del usuario, sólo en ese evento.
  */
 
-export type SpecialReward = 'shiny' | 'ditto';
+export type SpecialReward = 'shiny' | 'ditto' | 'nav_shiny50' | 'nav_pick_pokemon' | 'nav_pick_festive';
+// 0181: además de la 420 ('shiny' / 'ditto'), special_reward admite los premios de Navidraft ('nav_*'): el avatar de esa inscripción
+// también pisa al custom en ese evento.
 
 export function isSpecialReward(value: unknown): value is SpecialReward {
-  return value === 'shiny' || value === 'ditto';
+  return (
+    value === 'shiny' ||
+    value === 'ditto' ||
+    value === 'nav_shiny50' ||
+    value === 'nav_pick_pokemon' ||
+    value === 'nav_pick_festive'
+  );
 }
 
 /**

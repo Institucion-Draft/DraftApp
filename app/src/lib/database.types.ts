@@ -122,7 +122,7 @@ export type EventParticipant = {
    * Recompensa del desbloqueo especial de la partida 420 (0157): 'shiny' (ganador), 'ditto' (perdedor) o null. Si no es null,
    * el Pokémon de la inscripción se muestra por encima del avatar custom. La escribe sólo la base.
    */
-  special_reward?: 'shiny' | 'ditto' | null;
+  special_reward?: 'shiny' | 'ditto' | 'nav_shiny50' | 'nav_pick_pokemon' | 'nav_pick_festive' | null;
   joined_at: string;
 };
 
