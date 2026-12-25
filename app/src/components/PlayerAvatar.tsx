@@ -157,7 +157,7 @@ function relationOne<T>(x: T | T[] | null | undefined): T | null {
 
 const SHINY_STAR_COUNT = 5;
 
-function ShinyStarBurst({ active, outerSize }: { active: boolean; outerSize: number }) {
+export function ShinyStarBurst({ active, outerSize }: { active: boolean; outerSize: number }) {
   const opacities = useRef(Array.from({ length: SHINY_STAR_COUNT }, () => new Animated.Value(0))).current;
   const finalFlashOpacity = useRef(new Animated.Value(0)).current;
   const pad = Math.max(10, Math.round(outerSize * 0.14));
