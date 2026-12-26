@@ -3,6 +3,7 @@ import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SEASON_BUTTON_COLORS, seasonAccentColor, type SeasonKind } from '../lib/seasonColors';
 import { useTheme, useThemedStyles } from '../theme';
 import type { ThemeColors } from '../theme';
+import type { SeasonDotTone } from '../lib/seasonRecap';
 import SeasonMedallion from './SeasonMedallion';
 import UnseenDot from './UnseenDot';
 
@@ -14,11 +15,12 @@ type Props = {
   active: boolean;
   onPress: () => void;
   disabled?: boolean;
-  unseen?: boolean;
+  /** Puntito: 'recap' = wrap sin ver (violeta), 'achievement' = logros sin ver (rojo). */
+  dot?: SeasonDotTone;
 };
 
 /** Botón de temporada del Ranking: marco y filete con los colores de su estación. */
-export default function SeasonButton({ kind, title, subtitle, active, onPress, disabled, unseen }: Props) {
+export default function SeasonButton({ kind, title, subtitle, active, onPress, disabled, dot }: Props) {
   const { colors, mode } = useTheme();
   const styles = useThemedStyles(createStyles);
   const c = SEASON_BUTTON_COLORS[kind][mode];
@@ -40,7 +42,7 @@ export default function SeasonButton({ kind, title, subtitle, active, onPress, d
       <Text style={[styles.title, { color: c.ink }]}>{title}</Text>
       <Text style={[styles.sub, { color: active ? c.ink : colors.textSecondary }]}>{subtitle}</Text>
       <SeasonMedallion kind={kind} borderColor={c.frame} style={styles.corner} />
-      {unseen ? <UnseenDot style={styles.dot} /> : null}
+      {dot ? <UnseenDot tone={dot === 'recap' ? 'recap' : 'default'} style={styles.dotPos} /> : null}
     </TouchableOpacity>
   );
 }
@@ -60,5 +62,5 @@ const createStyles = (c: ThemeColors) =>
     title: { fontSize: 16, fontWeight: '800', textAlign: 'center' },
     sub: { fontSize: 12, marginTop: 3, textAlign: 'center' },
     corner: { position: 'absolute', right: -5, bottom: -5 },
-    dot: { position: 'absolute', top: -6, right: -6 },
+    dotPos: { position: 'absolute', top: -6, right: -6 },
   });

@@ -174,6 +174,7 @@ Todas calculadas on-the-fly (sin tabla persistida ni trigger), mismo patrón en 
 - `transfer_event_posta(...)`: transfiere la posta a otro jugador `role='player'` del evento
 - `workspace_ranking_points(player_count, position[, config_id])`: escalones de puntos por posición final según cantidad de jugadores (ver Decisiones → Ranking Global). Sin `config_id` usa la config eterna
 - `sync_workspace_seasons`, `ensure_workspace_seasons`, `season_try_close`, `close_ready_seasons`, `close_season_if_ready`, `force_close_season(season_id, secured_positions)`: ciclo de vida de Temporadas (ver Decisiones)
+- `season_recap(season_id, preview)` (0182): el wrap de una temporada CERRADA está disponible siempre para los miembros. `season_recap_seen` + `mark_season_recap_seen(season_id)`: quién lo vio; el cliente avisa (puntito violeta y tap directo) solo si la temporada cerró hace <= 21 días y no lo vio
 
 ### Convenciones de seguridad
 

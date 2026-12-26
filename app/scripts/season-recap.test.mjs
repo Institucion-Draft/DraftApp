@@ -1,7 +1,7 @@
 // Tests de la lógica pura del Resumen de temporada (app/src/lib/seasonRecap.ts). node app/scripts/season-recap.test.mjs
 import {
   rankPlayers, rankProdec, rankByValue, buildWinrateRows, buildColorRows, pickDuels, formatDuration,
-  sortLongest, daysLeft, untilLines, formatShortDateBa, barFraction, RECAP_ACCENTS, RECAP_PAGE_COUNT,
+  sortLongest, daysLeft, untilLines, inRecapNoticeWindow, seasonDotTone, RECAP_NOTICE_DAYS, formatShortDateBa, barFraction, RECAP_ACCENTS, RECAP_PAGE_COUNT,
   pickTopCombos, topWithTies, rankPerDraft, rankLifeRatio, topAchievementPlayers, topAchievements, topPlaces, RECAP_NOTES,
 } from '../src/lib/seasonRecap.ts';
 
@@ -124,8 +124,27 @@ const closes = '2027-01-16T02:00:00Z'; // 15 ene 23:00 en Buenos Aires
 ok(formatShortDateBa(closes) === '15 ene', 'fecha corta en hora de Buenos Aires');
 ok(daysLeft(closes, new Date('2026-12-12T02:00:00Z')) === 35, 'días que quedan');
 ok(daysLeft(closes, new Date('2027-02-01T00:00:00Z')) === 0, 'nunca negativo');
-ok(untilLines(closes, new Date('2027-01-15T12:00:00Z'))[1] === 'queda 1 día', 'singular');
-ok(untilLines(closes, new Date('2026-12-12T02:00:00Z')).join('|') === 'Disponible hasta el 15 ene|quedan 35 días', 'textos de la cabecera');
+ok(untilLines(closes).join('|') === 'Temporada cerrada|el 15 ene', 'cabecera: temporada cerrada, sin tope');
+ok(untilLines(null).join('|') === 'Vista previa|solo organización', 'cabecera de la vista previa');
+
+// Notificación del wrap: cerrada, <= 21 días desde closed_at
+const DAY = 86_400_000;
+const closedAt = '2027-01-10T12:00:00Z';
+const t0 = new Date(closedAt).getTime();
+ok(RECAP_NOTICE_DAYS === 21, 'ventana de aviso de 21 días');
+ok(inRecapNoticeWindow(closedAt, t0), 'aviso: el mismo instante del cierre');
+ok(inRecapNoticeWindow(closedAt, t0 + 20 * DAY), 'aviso: a los 20 días');
+ok(inRecapNoticeWindow(closedAt, t0 + 21 * DAY), 'aviso: a los 21 días justos todavía');
+ok(!inRecapNoticeWindow(closedAt, t0 + 21 * DAY + 1), 'sin aviso: pasados los 21 días');
+ok(!inRecapNoticeWindow(null, t0), 'sin aviso: temporada sin cerrar');
+ok(!inRecapNoticeWindow(closedAt, t0 - 1), 'sin aviso: antes del cierre (reloj raro)');
+ok(!inRecapNoticeWindow('2026-06-21T03:00:00Z', new Date('2026-12-26T12:00:00Z').getTime()), 'Otoño 2026: cerrada hace > 21 días, sin aviso');
+
+// Puntito: el violeta del wrap le gana al rojo de logros
+ok(seasonDotTone(true, true) === 'recap', 'wrap y logros sin ver: violeta');
+ok(seasonDotTone(true, false) === 'recap', 'solo wrap: violeta');
+ok(seasonDotTone(false, true) === 'achievement', 'solo logros: rojo');
+ok(seasonDotTone(false, false) === null, 'nada sin ver: sin puntito');
 ok(barFraction(5, 10) === 0.5 && barFraction(5, 0) === 0 && barFraction(20, 10) === 1, 'fracción de barra');
 
 if (fails) { console.log(`\n${fails} fallas`); process.exit(1); }

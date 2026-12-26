@@ -1,6 +1,7 @@
 import { supabase } from './supabase';
 import { seasonStatus, type SeasonStatus } from './seasonDisplay';
 import type { SeasonKind } from './seasonColors';
+import { inRecapNoticeWindow } from './seasonRecap';
 
 export type SeasonPhase = 'upcoming' | 'active' | 'finishing' | 'closed';
 
@@ -143,6 +144,43 @@ export async function forceCloseSeason(
   if (data === 'already_closed') return { ok: true, alreadyClosed: true };
   if (data === 'not_found') return { ok: false, code: 'not_found', message: FORCE_CLOSE_ERROR_TEXT.not_found };
   return { ok: false, code: 'unknown', message: FORCE_CLOSE_ERROR_TEXT.unknown };
+}
+
+/** Marca el wrap de la temporada como visto por el usuario actual (limpia la notificación). Nunca lanza. */
+export async function markSeasonRecapSeen(seasonId: string): Promise<void> {
+  const { error } = await supabase.rpc('mark_season_recap_seen', { p_season_id: seasonId });
+  if (error && __DEV__) console.warn('[seasons] mark_season_recap_seen', error.message);
+}
+
+/**
+ * Temporadas (de la lista dada) con el wrap sin ver y dentro de la ventana de aviso: cerradas hace <= 21 días y sin
+ * fila en season_recap_seen. Una sola consulta; si falla, ninguna (nunca lanza).
+ */
+export async function fetchUnseenRecapSeasonIds(
+  seasons: { season_id: string; closed_at: string | null }[],
+  userId: string
+): Promise<Set<string>> {
+  const candidates = seasons.filter((s) => inRecapNoticeWindow(s.closed_at)).map((s) => s.season_id);
+  if (candidates.length === 0) return new Set();
+  const { data, error } = await supabase
+    .from('season_recap_seen')
+    .select('season_id')
+    .eq('user_id', userId)
+    .in('season_id', candidates);
+  if (error) {
+    if (__DEV__) console.warn('[seasons] season_recap_seen', error.message);
+    return new Set();
+  }
+  const seen = new Set(((data ?? []) as { season_id: string }[]).map((r) => r.season_id));
+  return new Set(candidates.filter((id) => !seen.has(id)));
+}
+
+/** Indicador personal del wrap: cerrada hace <= 21 días y sin verlo. Espejo de hasUnseenAchievements. */
+export async function hasUnseenRecap(
+  season: { season_id: string; closed_at: string | null },
+  userId: string
+): Promise<boolean> {
+  return (await fetchUnseenRecapSeasonIds([season], userId)).has(season.season_id);
 }
 
 export function phaseSubtitle(s: SeasonRow): string {

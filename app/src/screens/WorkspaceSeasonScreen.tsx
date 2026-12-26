@@ -30,6 +30,7 @@ import {
   closeSeasonIfReady,
   fetchIsWorkspaceOrganizer,
   fetchUnfinishedEvents,
+  markSeasonRecapSeen,
   phaseSubtitle,
   type SeasonRow,
   type UnfinishedEvent,
@@ -183,15 +184,17 @@ export default function WorkspaceSeasonScreen({ navigation, route }: Props) {
             </TouchableOpacity>
           ) : null}
         </View>
-        {/* TEMPORAL: acceso de prueba solo para la organización; el botón definitivo se define después. */}
-        {isOrganizer ? (
+        {season.phase === 'closed' ? (
           <TouchableOpacity
             style={[styles.achievementsBtn, { alignSelf: 'flex-start', marginTop: 8 }]}
-            onPress={() => navigation.navigate('SeasonRecap', { workspaceId, seasonId, preview: true })}
+            onPress={() => {
+              void markSeasonRecapSeen(seasonId);
+              navigation.navigate('SeasonRecap', { workspaceId, seasonId });
+            }}
             accessibilityRole="button"
-            accessibilityLabel="Resumen de temporada (vista previa)"
+            accessibilityLabel="Resumen de temporada"
           >
-            <Text style={styles.achievementsBtnText}>📊 Resumen (vista previa)</Text>
+            <Text style={styles.achievementsBtnText}>📊 Resumen de temporada</Text>
           </TouchableOpacity>
         ) : null}
         {season.phase === 'closed' && season.closed_forced ? (
