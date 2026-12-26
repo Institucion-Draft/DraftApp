@@ -4,7 +4,16 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useFocusEffect } from '@react-navigation/native';
 import type { MainStackParamList } from '../navigation/mainStackParams';
 import SeasonStatusBadge from '../components/SeasonStatusBadge';
-import { fetchSeasonStatus, fetchWorkspaceSeasons, phaseSubtitle, syncWorkspaceSeasons, type SeasonRow } from '../lib/seasons';
+import UnseenDot from '../components/UnseenDot';
+import { useAuth } from '../contexts/AuthContext';
+import {
+  fetchSeasonStatus,
+  fetchUnseenRecapSeasonIds,
+  fetchWorkspaceSeasons,
+  phaseSubtitle,
+  syncWorkspaceSeasons,
+  type SeasonRow,
+} from '../lib/seasons';
 import type { SeasonStatus } from '../lib/seasonDisplay';
 import { useTheme, useThemedStyles } from '../theme';
 import type { ThemeColors } from '../theme';
@@ -15,6 +24,8 @@ export default function WorkspaceSeasonHistoryScreen({ navigation, route }: Prop
   const { colors } = useTheme();
   const styles = useThemedStyles(createStyles);
   const { workspaceId } = route.params;
+  const { user } = useAuth();
+  const [recapUnseen, setRecapUnseen] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [seasons, setSeasons] = useState<SeasonRow[]>([]);
   const [statuses, setStatuses] = useState<Record<string, SeasonStatus | null>>({});
@@ -31,6 +42,9 @@ export default function WorkspaceSeasonHistoryScreen({ navigation, route }: Prop
         const past = all.filter((s) => s.phase === 'finishing' || s.phase === 'closed').reverse();
         const entries = await Promise.all(past.map(async (s) => [s.season_id, await fetchSeasonStatus(s)] as const));
         if (cancelled) return;
+        const unseen = user?.id ? await fetchUnseenRecapSeasonIds(past, user.id) : new Set<string>();
+        if (cancelled) return;
+        setRecapUnseen(unseen);
         setStatuses(Object.fromEntries(entries));
         setSeasons(past);
         setLoading(false);
@@ -38,7 +52,7 @@ export default function WorkspaceSeasonHistoryScreen({ navigation, route }: Prop
       return () => {
         cancelled = true;
       };
-    }, [workspaceId])
+    }, [workspaceId, user?.id])
   );
 
   if (loading) {
@@ -63,7 +77,10 @@ export default function WorkspaceSeasonHistoryScreen({ navigation, route }: Prop
             accessibilityRole="button"
           >
             <View style={styles.rowMain}>
-              <Text style={styles.name}>{s.name}</Text>
+              <View style={styles.nameRow}>
+                <Text style={styles.name}>{s.name}</Text>
+                {recapUnseen.has(s.season_id) ? <UnseenDot tone="recap" /> : null}
+              </View>
               <Text style={styles.sub}>{phaseSubtitle(s)}</Text>
             </View>
             {statuses[s.season_id] ? <SeasonStatusBadge status={statuses[s.season_id]!} /> : null}
@@ -89,6 +106,7 @@ const createStyles = (c: ThemeColors) =>
       gap: 10,
     },
     rowMain: { flex: 1 },
+    nameRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     name: { fontSize: 16, fontWeight: '700', color: c.text },
     sub: { fontSize: 12, color: c.textSecondary, marginTop: 2 },
   });

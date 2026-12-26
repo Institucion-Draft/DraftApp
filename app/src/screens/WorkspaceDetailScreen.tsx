@@ -23,7 +23,16 @@ import { avatarPublicUrl } from '../lib/avatarUrl';
 import PlayerAvatar from '../components/PlayerAvatar';
 import UnseenDot from '../components/UnseenDot';
 import { hasUnseenAchievements, syncWorkspaceAchievements } from '../lib/achievements';
-import { fetchSeasonStatus, fetchWorkspaceSeasons, phaseSubtitle, syncWorkspaceSeasons, type SeasonRow } from '../lib/seasons';
+import { seasonDotTone } from '../lib/seasonRecap';
+import {
+  fetchSeasonStatus,
+  fetchWorkspaceSeasons,
+  hasUnseenRecap,
+  markSeasonRecapSeen,
+  phaseSubtitle,
+  syncWorkspaceSeasons,
+  type SeasonRow,
+} from '../lib/seasons';
 import { activeSeasonSubtitle, previousSeasonToHighlight, type SeasonStatus } from '../lib/seasonDisplay';
 import SeasonButton from '../components/SeasonButton';
 import { maybeShowWorkspaceNotices } from '../lib/specialUnlockNotice';
@@ -85,6 +94,8 @@ export default function WorkspaceDetailScreen({ navigation, route }: Props) {
   const [seasons, setSeasons] = useState<SeasonRow[]>([]);
   const [seasonUnseen, setSeasonUnseen] = useState(false);
   const [previousStatus, setPreviousStatus] = useState<SeasonStatus | null>(null);
+  // Wrap de la temporada anterior sin ver (cerrada hace <= 21 días): puntito violeta y tap directo al Resumen.
+  const [previousRecapUnseen, setPreviousRecapUnseen] = useState(false);
   const [todayEvents, setTodayEvents] = useState<TodayEvent[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -192,6 +203,7 @@ export default function WorkspaceDetailScreen({ navigation, route }: Props) {
     setSeasons(list);
     const previous = previousSeasonToHighlight(list);
     setPreviousStatus(previous ? await fetchSeasonStatus(previous) : null);
+    setPreviousRecapUnseen(previous && user?.id ? await hasUnseenRecap(previous, user.id) : false);
     // Red de seguridad de logros (silenciosa, sin loading): va DESPUÉS de mostrar las temporadas
     // para no demorarlas, y ANTES del chequeo de "sin ver", así el indicador ya refleja lo que
     // destrabe.
@@ -436,7 +448,7 @@ export default function WorkspaceDetailScreen({ navigation, route }: Props) {
               title={`Temporada ${seasonButtonSeason.name}`}
               subtitle={currentSeason ? activeSeasonSubtitle(currentSeason.ends_at) : phaseSubtitle(seasonButtonSeason)}
               disabled={!currentSeason}
-              unseen={seasonUnseen && !!currentSeason}
+              dot={seasonDotTone(false, seasonUnseen && !!currentSeason)}
               onPress={() =>
                 currentSeason &&
                 navigation.navigate('WorkspaceSeason', { workspaceId, seasonId: currentSeason.season_id })
@@ -451,9 +463,17 @@ export default function WorkspaceDetailScreen({ navigation, route }: Props) {
                 title={`Temporada ${previousSeason.name}`}
                 // Espacio en blanco mientras carga: el botón no cambia de alto.
                 subtitle={previousStatus === 'pending' ? 'Pendiente de cierre' : previousStatus === 'finished' ? 'Finalizada' : ' '}
-                onPress={() =>
-                  navigation.navigate('WorkspaceSeason', { workspaceId, seasonId: previousSeason.season_id })
-                }
+                dot={seasonDotTone(previousRecapUnseen, false)}
+                onPress={() => {
+                  if (previousRecapUnseen) {
+                    // Wrap sin ver: va directo y limpia la notificación.
+                    setPreviousRecapUnseen(false);
+                    void markSeasonRecapSeen(previousSeason.season_id);
+                    navigation.navigate('SeasonRecap', { workspaceId, seasonId: previousSeason.season_id });
+                    return;
+                  }
+                  navigation.navigate('WorkspaceSeason', { workspaceId, seasonId: previousSeason.season_id });
+                }}
               />
             </View>
           ) : null}

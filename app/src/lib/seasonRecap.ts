@@ -323,10 +323,27 @@ export function daysLeft(closesAtIso: string, now: Date): number {
   return Math.max(0, Math.ceil((new Date(closesAtIso).getTime() - now.getTime()) / 86_400_000));
 }
 
-export function untilLines(closesAtIso: string | null, now: Date): [string, string] {
-  if (!closesAtIso) return ['Vista previa', 'solo organización'];
-  const n = daysLeft(closesAtIso, now);
-  return [`Disponible hasta el ${formatShortDateBa(closesAtIso)}`, n === 1 ? 'queda 1 día' : `quedan ${n} días`];
+/** Cabecera del wrap: una temporada cerrada queda disponible siempre (0182); sin cierre es la vista previa de la organización. */
+export function untilLines(closedAtIso: string | null): [string, string] {
+  if (!closedAtIso) return ['Vista previa', 'solo organización'];
+  return ['Temporada cerrada', `el ${formatShortDateBa(closedAtIso)}`];
+}
+
+/** Días desde el cierre en los que el wrap avisa (puntito violeta) y el botón de la temporada va directo a él. */
+export const RECAP_NOTICE_DAYS = 21;
+
+/** ¿La temporada está cerrada hace RECAP_NOTICE_DAYS días o menos? (la regla de tiempo de la notificación). */
+export function inRecapNoticeWindow(closedAtIso: string | null, now = Date.now()): boolean {
+  if (!closedAtIso) return false;
+  const closed = new Date(closedAtIso).getTime();
+  return now >= closed && now - closed <= RECAP_NOTICE_DAYS * 24 * 60 * 60 * 1000;
+}
+
+export type SeasonDotTone = 'recap' | 'achievement' | null;
+
+/** El puntito de un botón de temporada: el violeta del wrap tiene más jerarquía que el rojo de logros. */
+export function seasonDotTone(recapUnseen: boolean, achievementsUnseen: boolean): SeasonDotTone {
+  return recapUnseen ? 'recap' : achievementsUnseen ? 'achievement' : null;
 }
 
 /** Ancho relativo de una barra (0..1). */

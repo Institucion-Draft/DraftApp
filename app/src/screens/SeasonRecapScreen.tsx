@@ -35,7 +35,6 @@ import {
   buildColorRows,
   buildWinrateRows,
   formatDuration,
-  formatShortDateBa,
   pickDuels,
   pickTopCombos,
   rankByValue,
@@ -228,11 +227,7 @@ export default function SeasonRecapScreen({ route }: Props) {
     return (
       <View style={s.centered}>
         <Text style={s.msgTitle}>{payload.season_name}</Text>
-        <Text style={s.msg}>
-          {payload.closed_at
-            ? `El resumen ya no está disponible (estuvo disponible hasta el ${payload.closes_at ? formatShortDateBa(payload.closes_at) : '—'}).`
-            : 'El resumen aparece cuando la temporada cierra.'}
-        </Text>
+        <Text style={s.msg}>El resumen aparece cuando la temporada cierra.</Text>
       </View>
     );
   }
@@ -375,7 +370,7 @@ function RecapBody({ data, intro }: { data: Available; intro: boolean }) {
     }
   };
 
-  const [untilA, untilB] = untilLines(data.closes_at, new Date());
+  const [untilA, untilB] = untilLines(data.closed_at);
   const maxEvents = Math.max(1, data.total_events);
 
   const podiumRows = (

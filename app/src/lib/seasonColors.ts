@@ -17,6 +17,9 @@ export function seasonAccentColor(kind: SeasonKind | null | undefined, colorSche
   return ACCENTS[kind ?? 'none'][colorScheme];
 }
 
+/** Puntito del wrap sin ver: violeta intenso, de mayor jerarquía que el rojo de los logros. */
+export const RECAP_DOT_COLOR = '#7c3aed';
+
 export type ColorScheme = 'light' | 'dark';
 
 /** Sistema "marco y filete": filete = color grueso de la izquierda, frame = borde, ink = título y subtítulo. */
