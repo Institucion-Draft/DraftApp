@@ -121,6 +121,8 @@ async function setup() {
   await db.exec(tramo('-- 5.0 Configuración', finDe('view analytics_private.v_partidas_base')));
   // Las vistas que parchea la 0174 ya estaban sin analytics: se vuelve a correr para que alcance a las de analytics.
   await db.exec(fs.readFileSync(path.join(MIGRATIONS_DIR, '0174_concluir_round_robin_por_siembra.sql'), 'utf8'));
+  // La 0174 pisa conclude_round_robin_by_seed con su versión original: se vuelve a aplicar la 0190 (idempotente).
+  await db.exec(fs.readFileSync(path.join(MIGRATIONS_DIR, '0190_champion_decided_by_conclude.sql'), 'utf8'));
   await db.exec('alter table public.matches drop constraint if exists matches_type_valid;');
   // Cada variante crea su workspace: el tope por cuenta no viene al caso.
   await db.exec('create or replace function public.limit_workspaces_per_user() returns trigger language plpgsql as $f$ begin return new; end $f$;');
@@ -277,7 +279,7 @@ for (const c of CASES) {
   const r1 = await conclude(direct);
   ok(r1.kind === 'concluded', 'concluir arma y resuelve el desempate', r1);
   const s = await direct.state();
-  ok(s.status === 'concluded' && s.champion_decided_by === 'tiebreak' && s.final_pending === false, 'evento concluido', s);
+  ok(s.status === 'concluded' && s.champion_decided_by === 'conclude' && s.final_pending === false, 'evento concluido', s);
   const [g] = await direct.groups();
   ok(g.status === 'resolved' && g.concluded_by_seed, 'grupo resuelto y marcado como concluido por siembra', g);
   ok((await direct.bracket(g.id)).every((m) => m.sim && m.w) && (await direct.bracket(g.id)).length === seeds.length - 1, 'todos los cruces simulados');
@@ -384,6 +386,8 @@ console.log('\n# Logros, permisos y vista sin cambios para el resto');
   const again = await globalThis.__supabase.rpc('conclude_round_robin_by_seed', { p_event_id: E.ev, p_matches: [], p_tied_ordered: [] });
   ok(!!again.error, 'no se puede concluir dos veces', again);
   await db.exec(fs.readFileSync(path.join(MIGRATIONS_DIR, '0174_concluir_round_robin_por_siembra.sql'), 'utf8'));
+  // La 0174 pisa conclude_round_robin_by_seed con su versión original: se vuelve a aplicar la 0190 (idempotente).
+  await db.exec(fs.readFileSync(path.join(MIGRATIONS_DIR, '0190_champion_decided_by_conclude.sql'), 'utf8'));
   ok(true, '0174 se puede volver a correr');
   const opts = await one(`select reloptions from pg_class where relname = 'v_player_workspace_stats'`);
   ok(opts.reloptions?.includes('security_invoker=true'), 'las opciones de las vistas se conservan', opts);

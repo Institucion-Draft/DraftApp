@@ -478,6 +478,16 @@ export default function EventsListScreen({ navigation, route }: Props) {
                         </Text>
                       ) : null}
                     </View>
+                  ) : item.status === 'concluded' ? (
+                    // Concluido sin campeón (trunco): círculo vacío del tamaño del avatar y, abajo, "concluido" en lugar del nombre.
+                    <View style={styles.champCol} accessibilityLabel="Concluido sin campeón">
+                      <View style={styles.champAvatarWrap}>
+                        <View style={styles.champAvatarEmpty} />
+                      </View>
+                      <Text style={styles.champName} numberOfLines={1}>
+                        concluido
+                      </Text>
+                    </View>
                   ) : null}
                 </View>
               </TouchableOpacity>
@@ -556,6 +566,13 @@ const createStyles = (c: ThemeColors) =>
       borderRadius: 17,
       borderWidth: 2,
       borderColor: c.accent,
+    },
+    champAvatarEmpty: {
+      width: 34,
+      height: 34,
+      borderRadius: 17,
+      borderWidth: 2,
+      borderColor: c.border,
     },
     champAvatarSmall: {
       width: 30,

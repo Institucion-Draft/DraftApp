@@ -37,7 +37,7 @@ import { isDraftStarted, seatingBlocksStart, seatingButton } from '../lib/eventS
 import { fetchSeatingState } from '../lib/eventSeatingApi';
 import { knockoutPlayerCountProblem, normalizeCompetitionFormat } from '../lib/eventMode';
 import { isConcludeAvailable } from '../lib/concludeAvailability';
-import { CUP_CONSUELO_NAME, KNOCKOUT_BRACKET_ORIGIN, cupPrimaName, isKnockoutCupOrigin } from '../lib/knockoutRounds';
+import { CUP_CONSUELO_NAME, cupPrimaName, isKnockoutCupOrigin } from '../lib/knockoutRounds';
 import { genderedWord, resolveGenderedText, type Gender } from '../lib/genderText';
 import { useMyGender } from '../contexts/AuthContext';
 import {
@@ -219,6 +219,8 @@ export default function EventDetailScreen({ route, navigation }: Props) {
   const [participantColors, setParticipantColors] = useState<Record<string, MtgColor[]>>({});
   const { eventId, workspaceId: routeWorkspaceId } = route.params;
   const [event, setEvent] = useState<EventRow | null>(null);
+  // Top 4 ya 'completed' con el partido por el 3º puesto sin resolver: se puede dar por concluido (el 3º queda vacante).
+  const [topcutThirdPending, setTopcutThirdPending] = useState(false);
   const [participants, setParticipants] = useState<ParticipantView[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -288,6 +290,23 @@ export default function EventDetailScreen({ route, navigation }: Props) {
     }
     const e = data as EventRow;
     setEvent(e);
+    setTopcutThirdPending(false);
+    if (e.status === 'completed' && e.top_size === 4 && e.event_type !== 'two_headed_giant') {
+      void supabase
+        .from('event_tiebreak_groups')
+        .select('id, event_tiebreak_bracket_matches(bracket_phase, winner_participant_id)')
+        .eq('event_id', eventId)
+        .in('group_origin', ['round_robin_topcut', 'swiss_topcut'])
+        .neq('status', 'superseded')
+        .then((res) => {
+          const groups = (res.data ?? []) as { event_tiebreak_bracket_matches: { bracket_phase: string; winner_participant_id: string | null }[] }[];
+          setTopcutThirdPending(
+            groups.some((g) =>
+              (g.event_tiebreak_bracket_matches ?? []).some((m) => m.bracket_phase === 'third_place' && m.winner_participant_id == null)
+            )
+          );
+        });
+    }
     // Sorteo de lugares: se refresca junto con el resto del evento (al enfocar la pantalla y con el pull-to-refresh).
     if (e.random_seating_enabled) {
       void fetchSeatingState(eventId).then(setSeatingState).catch(() => setSeatingState(null));
@@ -854,61 +873,46 @@ export default function EventDetailScreen({ route, navigation }: Props) {
   // Copa (sólo llaves) y Grupos + Copa: dar por concluido deja el evento en 'concluded' tal cual están las dos copas: los cruces y
   // partidas sin resolver quedan suspendidos (sin ganador, sin walkovers inventados) y cada podio queda con los
   // puestos que ya estaban resueltos. Campeón = ganador de la final de la copa principal si está resuelta; si no, null.
-  const concludeCopa = async () => {
+  const concludeViaRpc = async (championUserId?: string | null) => {
     if (!event) return;
-    let championUserId: string | null = null;
-    const mainRes = await supabase
-      .from('event_tiebreak_groups')
-      .select('id')
-      .eq('event_id', event.id)
-      .eq('group_origin', KNOCKOUT_BRACKET_ORIGIN)
-      .neq('status', 'superseded')
-      .limit(1)
-      .maybeSingle();
-    const mainGroupId = (mainRes.data as { id: string } | null)?.id ?? null;
-    if (mainGroupId) {
-      const finalRes = await supabase
-        .from('event_tiebreak_bracket_matches')
-        .select('winner_participant_id')
-        .eq('group_id', mainGroupId)
-        .eq('bracket_phase', 'final')
-        .maybeSingle();
-      const winnerId = (finalRes.data as { winner_participant_id: string | null } | null)?.winner_participant_id ?? null;
-      if (winnerId) {
-        const winnerRes = await supabase.from('event_participants').select('user_id').eq('id', winnerId).maybeSingle();
-        championUserId = (winnerRes.data as { user_id: string } | null)?.user_id ?? null;
-      }
-    }
-    await patchEvent({
-      status: 'concluded',
-      event_ended_at: new Date().toISOString(),
-      champion_user_id: championUserId,
+    // 0183: RPC atómica (candado de fila, permiso y estado); congela las posiciones y cierra la carga de resultados.
+    const { error } = await supabase.rpc('conclude_event', {
+      p_event_id: event.id,
+      p_champion_user_id: championUserId ?? null,
     });
+    if (error) {
+      Alert.alert('Error', error.message ?? 'No se pudo concluir el evento.');
+      return;
+    }
+    await load();
   };
 
   const concludeEvent = async () => {
     if (!event) return;
     const concludeFormat = normalizeCompetitionFormat(event.competition_format);
     if (concludeFormat === 'knockout') {
-      await concludeCopa();
+      await concludeViaRpc();
       return;
     }
     // Grupos + Copa: igual que la Copa. Concluye con lo que esté resuelto; el campeón es el de la final de la Copa principal
     // si ya está resuelta. Si la fase de grupos no cerró no hay llaves (no se arman al concluir): sin campeón y la tabla de
     // grupos es el resultado final.
     if (concludeFormat === 'zones_knockout') {
-      await concludeCopa();
+      await concludeViaRpc();
+      return;
+    }
+
+    // Todos contra todos + top 4 y Suizo + top 4 (0186): el servidor reparte según hasta dónde llegó el mata-mata
+    // (semis sin formar = trunco; semis sin jugar = tabla del día; final / 3º sin jugar = ver el reglamento).
+    if (event.top_size === 4 && (concludeFormat === 'round_robin' || concludeFormat === 'swiss')) {
+      await concludeViaRpc();
       return;
     }
 
     // 0170: el desempate o la final ya definieron campeón y sólo quedan cruces irrelevantes: concluir respeta
     // ese campeón en lugar de recalcularlo desde la tabla.
     if (event.champion_decided_by === 'tiebreak' && event.champion_user_id) {
-      await patchEvent({
-        status: 'concluded',
-        event_ended_at: new Date().toISOString(),
-        champion_user_id: event.champion_user_id,
-      });
+      await concludeViaRpc(event.champion_user_id);
       return;
     }
 
@@ -928,192 +932,9 @@ export default function EventDetailScreen({ route, navigation }: Props) {
         }
         championUserId = outcome.championUserId;
       }
-      await patchEvent({
-        status: 'concluded',
-        event_ended_at: new Date().toISOString(),
-        champion_user_id: championUserId,
-      });
+      await concludeViaRpc(championUserId);
       return;
     }
-
-    // Fetch pairings with participant sides
-    const pairingsRes = await supabase
-      .from('pairings')
-      .select('id, participant_a_id, participant_b_id, official_winner_participant_id, official_draw')
-      .eq('event_id', event.id);
-    if (pairingsRes.error) {
-      Alert.alert('Error', pairingsRes.error.message ?? 'No se pudieron cargar los enfrentamientos.');
-      return;
-    }
-
-    // Fetch matches for match-level win counts
-    const pairingIdsForMatches = (pairingsRes.data ?? []).map((pr: { id: string }) => pr.id);
-    const matchesRes = pairingIdsForMatches.length > 0
-      ? await supabase
-          .from('matches')
-          .select('pairing_id, winner_participant_id')
-          .in('pairing_id', pairingIdsForMatches)
-          .in('match_type', ['draft', 'final'])
-          .eq('status', 'completed')
-      : { data: [], error: null };
-    if (matchesRes.error) {
-      Alert.alert('Error', (matchesRes.error as { message?: string }).message ?? 'No se pudieron cargar las partidas.');
-      return;
-    }
-
-    type PairingRow = {
-      id: string;
-      participant_a_id: string;
-      participant_b_id: string;
-      official_winner_participant_id: string | null;
-      official_draw?: boolean | null;
-    };
-    type MatchRow = { pairing_id: string; winner_participant_id: string | null };
-
-    const pairings = (pairingsRes.data ?? []) as PairingRow[];
-    const matches = (matchesRes.data ?? []) as MatchRow[];
-
-    const totalPlayers = participants.length;
-    const threshold = Math.ceil((totalPlayers - 1) * 4 / 7);
-
-    // Build per-participant stats
-    type Stats = {
-      participantId: string;
-      userId: string;
-      bo3Won: number;
-      bo3Completed: number;
-      matchesWon: number;
-      matchesCompleted: number;
-      opponentIds: string[];
-    };
-
-    const statsMap = new Map<string, Stats>();
-    for (const p of participants) {
-      statsMap.set(p.id, {
-        participantId: p.id,
-        userId: p.user_id,
-        bo3Won: 0,
-        bo3Completed: 0,
-        matchesWon: 0,
-        matchesCompleted: 0,
-        opponentIds: [],
-      });
-    }
-
-    for (const pr of pairings) {
-      const hasWinner = pr.official_winner_participant_id != null;
-      const aStats = statsMap.get(pr.participant_a_id);
-      const bStats = statsMap.get(pr.participant_b_id);
-      if (aStats) {
-        if (hasWinner) {
-          aStats.bo3Completed += 1;
-          if (pr.official_winner_participant_id === pr.participant_a_id) aStats.bo3Won += 1;
-        }
-        aStats.opponentIds.push(pr.participant_b_id);
-      }
-      if (bStats) {
-        if (hasWinner) {
-          bStats.bo3Completed += 1;
-          if (pr.official_winner_participant_id === pr.participant_b_id) bStats.bo3Won += 1;
-        }
-        bStats.opponentIds.push(pr.participant_a_id);
-      }
-    }
-
-    // Count match-level wins per participant per pairing
-    for (const m of matches) {
-      if (!m.winner_participant_id) continue;
-      const winner = statsMap.get(m.winner_participant_id);
-      if (winner) {
-        winner.matchesWon += 1;
-      }
-      // Count total matches played for both sides
-      const pr = pairings.find((x) => x.id === m.pairing_id);
-      if (pr) {
-        const aStats = statsMap.get(pr.participant_a_id);
-        const bStats = statsMap.get(pr.participant_b_id);
-        if (aStats) aStats.matchesCompleted += 1;
-        if (bStats) bStats.matchesCompleted += 1;
-      }
-    }
-
-    // Filter eligible participants
-    const eligible = Array.from(statsMap.values()).filter(
-      (s) => s.bo3Completed >= threshold
-    );
-
-    if (eligible.length === 0) {
-      Alert.alert('Sin datos suficientes', 'Ningún jugador tiene enfrentamientos suficientes para armar el podio.');
-      return;
-    }
-
-    // Compute OMW% and OGW% for each eligible participant
-    const bo3WinRate = (s: Stats) => s.bo3Completed > 0 ? s.bo3Won / s.bo3Completed : 0;
-    const matchWinRate = (s: Stats) => s.matchesCompleted > 0 ? s.matchesWon / s.matchesCompleted : 0;
-
-    const omw = (s: Stats): number => {
-      if (s.opponentIds.length === 0) return 0;
-      let sum = 0;
-      for (const oppId of s.opponentIds) {
-        const opp = statsMap.get(oppId);
-        sum += opp ? bo3WinRate(opp) : 0;
-      }
-      return sum / s.opponentIds.length;
-    };
-
-    const ogw = (s: Stats): number => {
-      if (s.opponentIds.length === 0) return 0;
-      let sum = 0;
-      for (const oppId of s.opponentIds) {
-        const opp = statsMap.get(oppId);
-        sum += opp ? matchWinRate(opp) : 0;
-      }
-      return sum / s.opponentIds.length;
-    };
-
-    // 1st place: full 5-criteria sort to find a unique winner
-    const sortedForFirst = [...eligible].sort((a, b) => {
-      if (b.bo3Won !== a.bo3Won) return b.bo3Won - a.bo3Won;
-      const bo3WrDiff = bo3WinRate(b) - bo3WinRate(a);
-      if (Math.abs(bo3WrDiff) > 1e-10) return bo3WrDiff > 0 ? 1 : -1;
-      const mwrDiff = matchWinRate(b) - matchWinRate(a);
-      if (Math.abs(mwrDiff) > 1e-10) return mwrDiff > 0 ? 1 : -1;
-      const omwDiff = omw(b) - omw(a);
-      if (Math.abs(omwDiff) > 1e-10) return omwDiff > 0 ? 1 : -1;
-      const ogwDiff = ogw(b) - ogw(a);
-      if (Math.abs(ogwDiff) > 1e-10) return ogwDiff > 0 ? 1 : -1;
-      return 0;
-    });
-
-    const first = sortedForFirst[0]!;
-    const tiedForFirst = sortedForFirst.filter((s) => {
-      if (s.bo3Won !== first.bo3Won) return false;
-      if (Math.abs(bo3WinRate(s) - bo3WinRate(first)) > 1e-10) return false;
-      if (Math.abs(matchWinRate(s) - matchWinRate(first)) > 1e-10) return false;
-      if (Math.abs(omw(s) - omw(first)) > 1e-10) return false;
-      if (Math.abs(ogw(s) - ogw(first)) > 1e-10) return false;
-      return true;
-    });
-
-    if (tiedForFirst.length > 1) {
-      Alert.alert('Empate máximo por el primer lugar', 'No se puede determinar un campeón.');
-      return;
-    }
-
-    // 2nd and 3rd: bo3Won only — ties share the step, no further tiebreakers
-    const afterFirst = eligible.filter((s) => s.participantId !== first.participantId);
-    const maxBo3WonSecond = afterFirst.reduce((max, s) => Math.max(max, s.bo3Won), -1);
-    const afterSecond = afterFirst.filter((s) => s.bo3Won !== maxBo3WonSecond);
-    const maxBo3WonThird = afterSecond.reduce((max, s) => Math.max(max, s.bo3Won), -1);
-    void maxBo3WonThird; // computed for reference; 2nd/3rd display is handled by computePodium
-
-    const championUserId = first.userId;
-
-    await patchEvent({
-      status: 'concluded',
-      event_ended_at: new Date().toISOString(),
-      champion_user_id: championUserId,
-    });
   };
 
   const softDeleteEvent = async () => {
@@ -2341,6 +2162,32 @@ export default function EventDetailScreen({ route, navigation }: Props) {
         </View>
       ) : null}
 
+      {event.top_size === 4 &&
+       event.event_type !== 'two_headed_giant' &&
+       (event.competition_format === 'round_robin' || event.competition_format === 'swiss') &&
+       (isConcludeAvailable({ canManageEvent, status: event.status, scheduledFor: event.scheduled_for }) ||
+         (canManageEvent && event.status === 'completed' && topcutThirdPending)) ? (
+        <View style={styles.block}>
+          <TouchableOpacity
+            style={styles.concludeBtn}
+            onPress={() =>
+              Alert.alert(
+                'Dar por concluido',
+                event.status === 'completed'
+                  ? '¿Dar por concluido el evento? El partido por el 3er puesto no se jugó: el 3° queda vacante (nadie suma por ese puesto). No se puede deshacer.'
+                  : '¿Dar por concluido el evento? Si las semifinales todavía no se armaron, el evento queda trunco y nadie suma. Si se armaron, las posiciones se reparten con lo jugado hasta ahora: lo que no se jugó se resuelve por el orden de la tabla, y si el partido por el 3er puesto no se jugó, el 3° queda vacante. No se puede deshacer.',
+                [
+                  { text: 'Volver', style: 'cancel' },
+                  { text: 'Concluir', style: 'destructive', onPress: () => void concludeEvent() },
+                ]
+              )
+            }
+          >
+            <Text style={styles.concludeTxt}>Dar por concluido</Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
+
       {(normalizeCompetitionFormat(event.competition_format) === 'knockout' ||
         normalizeCompetitionFormat(event.competition_format) === 'zones_knockout') &&
        isConcludeAvailable({ canManageEvent, status: event.status, scheduledFor: event.scheduled_for }) ? (
@@ -2350,7 +2197,7 @@ export default function EventDetailScreen({ route, navigation }: Props) {
             onPress={() =>
               Alert.alert(
                 'Dar por concluido',
-                '¿Dar por concluido el evento? Los cruces y partidas que todavía no se resolvieron quedan suspendidos tal cual (sin ganador y sin walkovers), y cada podio queda con los puestos que ya estaban definidos. No se puede deshacer.',
+                '¿Dar por concluido el evento? Los cruces que todavía no se resolvieron quedan suspendidos tal cual (no se arman llaves nuevas). Si nadie llegó a semifinales, la copa queda trunca y nadie suma, tampoco la Copa Consuelo. Si hay semifinales armadas, las posiciones se reparten con lo jugado hasta ahora: lo que no se jugó se resuelve por la tabla del día, y si el partido por el 3er puesto no se jugó, el 3° queda vacante. No se puede deshacer.',
                 [
                   { text: 'Volver', style: 'cancel' },
                   { text: 'Concluir', style: 'destructive', onPress: () => void concludeEvent() },

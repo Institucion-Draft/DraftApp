@@ -1202,7 +1202,10 @@ export default function PairingDetailScreen({ route, navigation }: Props) {
   const eventIsCancelled = draftEventStatus === 'cancelled';
   // Tipo de la partida que crearía "Iniciar": única fuente para el guard de startMatch() y para
   // el estado del botón, así no pueden divergir.
-  const nextMatchType = resolveNextMatchType({
+  // Evento concluido: el cruce oficial ya no se juega (aunque haya quedado sin resolver); lo único que se puede iniciar
+  // es una venganza. En un evento no concluido todo sigue igual.
+  const eventIsConcludedStatus = draftEventStatus === 'concluded';
+  const nextMatchType: NewMatchType = eventIsConcludedStatus ? 'revenge' : resolveNextMatchType({
     isTiebreakPending,
     isBracketGroup,
     tiebreakWinnerParticipantId: pairing.tiebreak_winner_participant_id,
@@ -1220,10 +1223,10 @@ export default function PairingDetailScreen({ route, navigation }: Props) {
     ? inProgressMatch.match_type === 'revenge'
     : nextMatchType === 'revenge';
   const startBlockedByLeftEvent = Boolean(a?.left_event_at || b?.left_event_at) && !startsRevenge;
-  // Copa concluida (concludeCopa): los cruces quedan suspendidos tal cual; no se inician más partidas
-  // oficiales. Las venganzas no caducan: se pueden iniciar y retomar siempre.
-  const eventIsConcludedCup = draftEventStatus === 'concluded' && competitionFormat === 'knockout' && !startsRevenge;
-  const startDisabled = eventIsCancelled || startBlockedByLeftEvent || eventIsConcludedCup;
+  // Evento concluido (cualquier formato; 0183): los cruces quedan suspendidos tal cual; no se inician más partidas
+  // oficiales ni de desempate/llave (el botón ni se muestra). Las venganzas no caducan: se pueden iniciar y retomar siempre.
+  const eventIsConcluded = draftEventStatus === 'concluded' && !startsRevenge;
+  const startDisabled = eventIsCancelled || startBlockedByLeftEvent || eventIsConcluded;
 
   const swissOfficialPendingThisRound =
     competitionFormat === 'swiss' &&
@@ -1232,7 +1235,9 @@ export default function PairingDetailScreen({ route, navigation }: Props) {
     pairing.swiss_round === currentSwissRound &&
     pairing.official_winner_participant_id == null;
 
-  const startButtonLabel = inProgressMatch
+  const startButtonLabel = eventIsConcludedStatus && !inProgressMatch
+    ? 'Iniciar venganza'
+    : inProgressMatch
     ? inProgressMatch.match_type === 'tiebreak'
       ? bracketMatchRow
         ? `Retomar ${bracketPhaseDisplayName(bracketMatchRow.bracket_phase, isKnockoutPairing)} en curso`
@@ -1253,9 +1258,10 @@ export default function PairingDetailScreen({ route, navigation }: Props) {
               : 'Iniciar venganza';
   const showResumeStyle = startButtonLabel.startsWith('Retomar');
   const movePrimaryBtnAboveRevenge =
-    (!inProgressMatch && (placementButtonPending || isTiebreakPending)) ||
+    !eventIsConcludedStatus &&
+    ((!inProgressMatch && (placementButtonPending || isTiebreakPending)) ||
     inProgressMatch?.match_type === 'tiebreak' ||
-    startButtonLabel === 'Iniciar partida';
+    startButtonLabel === 'Iniciar partida');
 
   // 0170: dos jugadores ya cruzados en el mata-mata pueden tener todavía sin jugar su cruce (irrelevante) de
   // todos contra todos. Sigue siendo oficial y jugable: se ofrece aparte del botón del mata-mata.
@@ -1264,7 +1270,8 @@ export default function PairingDetailScreen({ route, navigation }: Props) {
     isBracketGroup &&
     isTiebreakPending &&
     !officialResolved &&
-    !inProgressMatch;
+    !inProgressMatch &&
+    !eventIsConcludedStatus;
 
   const startMatch = async (typeOverride?: NewMatchType) => {
     if (!pairing) return;
@@ -1272,8 +1279,8 @@ export default function PairingDetailScreen({ route, navigation }: Props) {
       Alert.alert('Evento cancelado', 'No se pueden iniciar partidas en un evento cancelado.');
       return;
     }
-    if (eventIsConcludedCup) {
-      Alert.alert('Evento concluido', 'El evento se dio por concluido: los cruces que faltaban quedan suspendidos.');
+    if (eventIsConcluded) {
+      Alert.alert('Evento concluido', 'El evento se dio por concluido: los cruces que faltaban quedan suspendidos. Las venganzas siguen disponibles.');
       return;
     }
     // Partidas oficiales y de desempate/bracket: no se inician en un pairing donde alguno de los
@@ -1394,9 +1401,9 @@ export default function PairingDetailScreen({ route, navigation }: Props) {
   const showHeroBlueRow =
     !isKnockoutPairing && !isRevengeOnlyPairing && (competitionFormat !== 'swiss' || pairing.swiss_round != null);
   const showPrimaryInSwissMata =
-    movePrimaryBtnAboveRevenge && useSwissTopcutBracketDetailLayout && (isParticipant || canManageEvent);
+    movePrimaryBtnAboveRevenge && useSwissTopcutBracketDetailLayout && (isParticipant || canManageEvent) && !eventIsConcluded;
   const showPrimaryInOfficialsLegacy =
-    movePrimaryBtnAboveRevenge && !useSwissTopcutBracketDetailLayout && (isParticipant || canManageEvent);
+    movePrimaryBtnAboveRevenge && !useSwissTopcutBracketDetailLayout && (isParticipant || canManageEvent) && !eventIsConcluded;
 
   const renderDraftRow = (m: MatchRow, idx: number) => {
     const displayNum = idx + 1;
@@ -1961,7 +1968,7 @@ export default function PairingDetailScreen({ route, navigation }: Props) {
         )}
       </View>
 
-      {isParticipant || canManageEvent ? (
+      {(isParticipant || canManageEvent) && !eventIsConcluded ? (
         !movePrimaryBtnAboveRevenge ? (
         <View style={styles.block}>
           <TouchableOpacity

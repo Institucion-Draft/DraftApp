@@ -5,6 +5,7 @@ import RuleStandingsTable from './RuleStandingsTable';
 import RuleBracketCard from './RuleBracketCard';
 import RuleMatchupSection from './RuleMatchupSection';
 import RuleTieCascadeSteps from './RuleTieCascadeSteps';
+import RuleOutcomeTable from './RuleOutcomeTable';
 import { useRulesStyles } from './rulesStyles';
 import {
   SECTION1_BO1_ROWS,
@@ -30,6 +31,10 @@ import {
   SECTION6_CASE4_BRACKET,
   SECTION6_CASE5PLUS_ROWS,
   SECTION6_THIRD_PLACE_TIE_ROWS,
+  CONCLUDE_RR_SHARED_ROWS,
+  CONCLUDE_RR_LEAVER_ROWS,
+  CONCLUDE_TOP4_SEEDED_ROWS,
+  CONCLUDE_TOP4_SEMIS_PLAYED_BRACKET,
 } from './mockData';
 import { useThemedStyles } from '../../theme';
 import type { ThemeColors } from '../../theme';
@@ -63,21 +68,28 @@ export default function RoundRobinRulesContent() {
     <View>
       {/* Sección 1 */}
       <Text style={rs.h2}>1. Cómo se forma la tabla</Text>
+      <Text style={rs.paragraph}>
+        La tabla se ordena por el número de enfrentamientos ganados (el conteo, no el porcentaje): en un todos
+        contra todos todos juegan la misma cantidad, así que quien ganó más va arriba. Quienes ganaron lo mismo
+        están empatados y se ordenan con los criterios de la sección 3.
+      </Text>
 
       <Text style={rs.h3}>BO1</Text>
-      <Text style={rs.paragraph}>En BO1, se ordena por partidos ganados sobre jugados.</Text>
+      <Text style={rs.paragraph}>En BO1, se ordena por partidos ganados.</Text>
       <Card style={rs.card}>
         <RuleStandingsTable mode="winrate" rows={SECTION1_BO1_ROWS} />
       </Card>
 
       <Text style={rs.h3}>BO3</Text>
-      <Text style={rs.paragraph}>En BO3, se ordena por enfrentamientos ganados sobre completados.</Text>
+      <Text style={rs.paragraph}>En BO3, se ordena por enfrentamientos ganados.</Text>
       <Card style={rs.card}>
         <RuleStandingsTable mode="winrate" rows={SECTION1_BO3_ROWS} winrateLabels={{ won: 'EG', total: 'EC' }} />
       </Card>
 
       <Text style={rs.h3}>BO2</Text>
-      <Text style={rs.paragraph}>En BO2, se ordena por puntos (3 por victoria, 1 por empate).</Text>
+      <Text style={rs.paragraph}>En BO2, cada enfrentamiento vale 3 puntos si se gana, 1 si se empata y 0 si se pierde. Se ordena por
+        el número de puntos.
+      </Text>
       <Card style={rs.card}>
         <RuleStandingsTable mode="points" rows={SECTION1_POINTS_ROWS} />
       </Card>
@@ -295,15 +307,136 @@ export default function RoundRobinRulesContent() {
       <Text style={rs.h2}>7. El botón "Me voy"</Text>
       <Text style={rs.paragraph}>
         Si un jugador debe abandonar el draft antes de completar sus enfrentamientos pendientes, puede
-        marcarse como "ido". Esto permite que la competencia se cierre igual, sin que sus partidos pendientes
-        traben el resultado. Los enfrentamientos pendientes de un jugador que se fue quedan deshabilitados, y
-        la tabla se recalcula excluyéndolo de las posiciones en disputa, generando el corrimiento
-        correspondiente para el resto.
+        marcarse como "ido" (lo hace el propio jugador o el organizador). Esto permite que la competencia se cierre igual, sin que sus partidos pendientes
+        traben el resultado. Los enfrentamientos pendientes de un jugador que se fue quedan deshabilitados.
+      </Text>
+      <Text style={rs.paragraph}>
+        Si alguien deja de jugar sin avisar, el organizador lo marca como "ido". En la tabla de ese evento, los cruces que le quedaron sin jugar cuentan como perdidos para él y como
+        ganados para sus rivales. Si ganó 1 cruce y se fue, figura con 1 ganado y todos los demás perdidos, y su
+        posición baja en consecuencia. Esto vale solo para las posiciones y los puntos de ese evento: no suma
+        ni resta en las estadísticas globales ni en el historial contra otros jugadores.
       </Text>
       <Text style={rs.paragraph}>
         Se puede usar hasta que arranque cualquier desempate o partido de la fase mata-mata. Una vez que eso
         ocurre, ya no se puede modificar.
       </Text>
+
+      <View style={rs.sectionDivider} />
+
+      {/* Sección 8 */}
+      <Text style={rs.h2}>8. Cuando el evento se da por concluido</Text>
+      <Text style={rs.paragraph}>
+        Quien organiza puede dar por concluido un evento que se trabó (por ejemplo, porque faltan cruces que
+        nadie va a jugar). Las posiciones y los puntos se reparten con el estado de ese momento, según el formato.
+      </Text>
+
+      <Text style={rs.h3}>Reglas generales del podio</Text>
+      <Text style={rs.paragraph}>
+        • El 1° puesto siempre es una sola persona: se define jugando si se puede o, al concluir, por la tabla
+        con los criterios de la sección 3 (y como último recurso, el desempate al azar).
+      </Text>
+      <Text style={rs.paragraph}>
+        • El 2° y el 3° se comparten entre quienes tienen el mismo número de enfrentamientos ganados (en BO2, de puntos). Los criterios de la
+        sección 3 ordenan la tabla pero no parten esos escalones. El siguiente ocupa el escalón inmediato: si dos
+        comparten el 2°, el que sigue es 3°.
+      </Text>
+      <Text style={rs.paragraph}>
+        • Para entrar al podio hace falta haber completado al menos 3 enfrentamientos (un walkover cuenta como
+        completado). Con menos, el jugador figura en la tabla pero no puede ocupar una posición.
+      </Text>
+      <Text style={rs.paragraph}>
+        • Un enfrentamiento empezado pero sin terminar (por ejemplo una serie BO3 en 1-0) cuenta como no
+        resuelto: no suma ni resta ni empata, salvo que ya esté definido matemáticamente. Las partidas que sí se
+        jugaron cuentan igual para las estadísticas globales y el historial.
+      </Text>
+
+      <Text style={rs.paragraph}>
+        • Mientras el evento sigue en juego, el podio muestra un puesto solo cuando ya es irremediable (queda igual
+        pase lo que pase en los cruces que faltan). Lo que todavía puede cambiar aparece vacío, no con el parcial
+        del momento. Al dar por concluido se asignan todos los puestos, con las reglas de arriba.
+      </Text>
+
+      <Text style={rs.h3}>Liga sin top</Text>
+      <Text style={rs.paragraph}>
+        Si hay empate por el 1° puesto, se juega el desempate real de la sección 5 (si no se jugó, se reparte
+        como si en cada cruce ganara el mejor ubicado; con 4 empatados el 3er puesto no se juega y los dos que
+        pierden la semifinal comparten el 3°). Con el 1° ya definido, el 2° y el 3° se comparten entre quienes
+        tienen el mismo número de ganados (en BO2, de puntos). Si uno completó un cruce menos que otro, igual comparten:
+        lo que cuenta es cuántos ganaron.
+      </Text>
+      <Text style={rs.exampleLabel}>Ejemplo — Bruno y Carla comparten el 2°, Diego y Elena el 3°</Text>
+      <Card style={rs.card}>
+        <RuleStandingsTable mode="winrate" rows={CONCLUDE_RR_SHARED_ROWS} winrateLabels={{ won: 'EG', total: 'EC' }} />
+      </Card>
+      <Text style={rs.exampleLabel}>Ejemplo — Facu ganó 1 cruce y se fue</Text>
+      <Card style={rs.card}>
+        <RuleStandingsTable mode="winrate" rows={CONCLUDE_RR_LEAVER_ROWS} winrateLabels={{ won: 'EG', total: 'EC' }} />
+      </Card>
+      <Text style={rs.paragraph}>
+        Facu figura con 1 ganado y 4 perdidos. Cada uno de esos 4 cruces sin jugar cuenta como ganado para su
+        rival, que ya lo tiene sumado en su fila.
+      </Text>
+
+      <Text style={rs.h3}>Liga + Top 4</Text>
+      <Text style={rs.paragraph}>
+        Depende de hasta dónde llegó el mata-mata:
+      </Text>
+      <Text style={rs.paragraph}>
+        • Semifinales sin formar: el evento queda trunco y nadie suma puntos, sin importar cuántos cruces de la
+        fase liga se jugaron.
+      </Text>
+      <Text style={rs.paragraph}>
+        • Semifinales formadas pero sin jugar: se ordenan los 4 por la tabla del día y se les asigna 1°, 2° y 3°
+        (el 3° sí se asigna). El 1° se define por la tabla; el 2° y el 3° se comparten entre quienes tienen el mismo número de ganados (en BO2, de puntos).
+      </Text>
+      <Text style={rs.exampleLabel}>Ejemplo — semis armadas, ninguna jugada</Text>
+      <Card style={rs.card}>
+        <RuleStandingsTable mode="winrate" rows={CONCLUDE_TOP4_SEEDED_ROWS} winrateLabels={{ won: 'EG', total: 'EC' }} />
+      </Card>
+      <RuleOutcomeTable
+        rows={[
+          { pos: '1°', name: 'Ana', note: 'Más enfrentamientos ganados' },
+          { pos: '2°', name: 'Bruno', note: 'Mismos ganados que Carla: comparten el 2°' },
+          { pos: '2°', name: 'Carla', note: 'Mismos ganados que Bruno' },
+          { pos: '3°', name: 'Diego', note: 'El siguiente escalón' },
+        ]}
+      />
+      <Text style={[rs.paragraph, styles.spacedTop]}>
+        • Semifinales jugadas (ya hay Final y 3er/4to puesto armados): lo que no se jugó se resuelve así.
+      </Text>
+      <Text style={rs.paragraph}>
+        – Final sin jugar: el 1° es el finalista mejor posicionado según las reglas de siempre y el otro es 2°.
+      </Text>
+      <Text style={rs.paragraph}>
+        – 3er/4to puesto sin jugar: el 3° queda vacante y no suma puntos nadie por ese lugar (los dos que
+        perdieron la semifinal no cobran).
+      </Text>
+      <Text style={rs.paragraph}>
+        – Si uno de los dos se jugó y el otro no, el que se jugó vale por su resultado real y el otro se resuelve
+        como se explicó arriba.
+      </Text>
+      <Text style={rs.paragraph}>
+        • Una semifinal jugada y la otra no: el 1° es el ganador de la semifinal jugada; el 2° es el mejor
+        posicionado (por la tabla) de la semifinal que no se jugó; el 3° es el perdedor de la semifinal que sí se
+        jugó; el 4° es el otro jugador de la semifinal que no se jugó.
+      </Text>
+      <Text style={rs.paragraph}>
+        • Si la Final ya se jugó y solo falta el 3er/4to puesto, el evento queda abierto: el 3° se paga cuando se
+        juegue. Si pasan unos 25 días desde que se definió el campeón, el 3° se da por vacante (un organizador puede
+        revertirlo).
+      </Text>
+      <Text style={rs.exampleLabel}>Ejemplo — semis jugadas, Final y 3er puesto sin jugar</Text>
+      <Card style={rs.card}>
+        <RuleBracketCard rounds={CONCLUDE_TOP4_SEMIS_PLAYED_BRACKET} />
+      </Card>
+      <RuleOutcomeTable
+        rows={[
+          { pos: '1°', name: 'Ana', note: 'Finalista mejor posicionada (1° de la tabla)' },
+          { pos: '2°', name: 'Bruno', note: 'El otro finalista' },
+          { pos: 'Sin puntos', name: 'Diego', muted: true, note: 'El 3er puesto no se jugó: queda vacante' },
+          { pos: 'Sin puntos', name: 'Carla', muted: true, note: 'El 3er puesto no se jugó: queda vacante' },
+        ]}
+      />
     </View>
   );
 }

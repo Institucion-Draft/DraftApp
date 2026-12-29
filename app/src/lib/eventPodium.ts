@@ -32,6 +32,7 @@ export type PodiumParticipantRow = {
   user_id: string;
   event_id?: string;
   member_b_user_id?: string | null;
+  left_event_at?: string | null;
   users?: unknown;
 };
 
@@ -105,6 +106,7 @@ export function buildPodiumPlayers(
       name,
       avatarUserId: userId,
       memberBUserId: (p.member_b_user_id as string | null | undefined) ?? null,
+      leftEventAt: p.left_event_at ?? null,
       bo3Won: eg,
       bo3Completed: ec,
       bo3WinRate: ec > 0 ? eg / ec : 0,
@@ -266,6 +268,7 @@ export async function fetchEventPodiums(eventIds: string[]): Promise<Map<string,
         event_id,
         user_id,
         member_b_user_id,
+        left_event_at,
         users!event_participants_user_id_fkey (
           username,
           display_name

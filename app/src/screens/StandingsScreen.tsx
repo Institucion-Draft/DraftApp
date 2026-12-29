@@ -46,6 +46,7 @@ import { normalizeCompetitionFormat, type CompetitionFormat } from '../lib/event
 import { computeAndCreateFirstPlaceTiebreakGroup } from '../lib/roundRobinFirstPlaceTiebreak';
 import {
   computePodium,
+  podiumFromPositions,
   PODIUM_DEFINING_TIEBREAK_TEXT,
   buildGameWinrateMap,
   computeFinalStandingsWithTiebreakSplit,
@@ -58,6 +59,7 @@ import {
   type RoundRobinPairingResult,
   type GameWinrateMatchInput,
 } from '../lib/podium';
+import { buildRoundRobinStandingInputs } from '../lib/rrStandingInputs';
 import {
   buildPairingRemain,
   buildPodiumPlayers,
@@ -714,6 +716,8 @@ export default function StandingsScreen({ route, navigation }: Props) {
   }, [venueEventId]);
 
   const [eventStatusStored, setEventStatusStored] = useState<string | null>(null);
+  // Evento concluido trunco (sin campeón, nadie suma): no hay celebración, ni confeti.
+  const [eventTruncated, setEventTruncated] = useState(false);
   const [showConfettiOnce, setShowConfettiOnce] = useState(false);
   const [competitionFormat, setCompetitionFormat] = useState<CompetitionFormat>('round_robin');
   /** Grupos + Copa (0136/0137): zonas del evento y a qué zona pertenece cada jugador; el orden dentro de la zona sale de zone_standings. */
@@ -783,13 +787,13 @@ export default function StandingsScreen({ route, navigation }: Props) {
   const applyLandscape = useCallback(() => {
     if (!knockoutRef.current || landscapeLockedRef.current || !navigation.isFocused()) return;
     landscapeLockedRef.current = true;
-    void requestLandscape();
-  }, [navigation]);
+    void requestLandscape(route.key);
+  }, [navigation, route.key]);
   const releaseLandscape = useCallback(() => {
     if (!landscapeLockedRef.current) return;
     landscapeLockedRef.current = false;
-    void releaseLandscapeLock();
-  }, []);
+    void releaseLandscapeLock(route.key);
+  }, [route.key]);
   // Foco: bloquea; pérdida de foco (incluida la navegación a otra pantalla): restaura.
   useFocusEffect(
     useCallback(() => {
@@ -1170,6 +1174,7 @@ export default function StandingsScreen({ route, navigation }: Props) {
       []) as string[];
     const recognitionWinners = ((eventRes.data as { recognition_winners?: string[] | null } | null)
       ?.recognition_winners ?? []) as string[];
+    setEventTruncated(eventStatus === 'concluded' && (championUserId == null || String(championUserId).trim() === ''));
     setEventStatusStored(eventStatus ?? null);
     const finalPending = (eventRes.data as { final_pending?: boolean | null } | null)?.final_pending === true;
     let swissChampName: string | null = null;
@@ -1286,8 +1291,34 @@ export default function StandingsScreen({ route, navigation }: Props) {
       }
     }
 
+    // Top 4 / Suizo + top 4 dado por concluido (0186): el podio es lo que quedó congelado en la base (puede tener el 3º
+    // vacante o un 2º/3º compartido), no una proyección del bracket.
+    let frozenPositions: { user_id: string; position: number }[] | null = null;
+    // Copa concluida (0188): lo congelado es el podio. Principal = 1..3; Consuelo = 1001..1003 (puntos fijos 3/1/1). Si no hay
+    // filas (copa trunca o anterior a la 0183) se sigue con el cálculo desde el cuadro.
+    const isCopaFmt = rawFmt === 'knockout' || rawFmt === 'zones_knockout';
+    let frozenConsuelo: { user_id: string; position: number }[] | null = null;
+    if (
+      eventStatus === 'concluded' &&
+      ((rawTopSize === 4 && (rawFmt === 'round_robin' || rawFmt === 'swiss')) || isCopaFmt)
+    ) {
+      const posRes = await supabase.from('event_concluded_positions').select('user_id, position').eq('event_id', eventId);
+      if (!posRes.error) {
+        const rows = (posRes.data ?? []) as { user_id: string; position: number }[];
+        if (isCopaFmt) {
+          const main = rows.filter((r) => r.position < 1000);
+          const cons = rows.filter((r) => r.position > 1000).map((r) => ({ ...r, position: r.position - 1000 }));
+          if (main.length > 0) frozenPositions = main;
+          if (cons.length > 0) frozenConsuelo = cons;
+        } else {
+          frozenPositions = rows;
+        }
+      }
+    }
     setPodiumState(
-      computePodium(
+      frozenPositions
+        ? podiumFromPositions(podiumPlayers, frozenPositions)
+        : computePodium(
         podiumPlayers,
         pairingRemain,
         participants.length,
@@ -1324,7 +1355,9 @@ export default function StandingsScreen({ route, navigation }: Props) {
     );
 
     // 2da oportunidad (0135): su propio podio, calculado solo con lo que se resolvió en su cuadro.
-    if (secondGroupRow) {
+    if (frozenConsuelo) {
+      setSecondPodiumState(podiumFromPositions(podiumPlayers, frozenConsuelo));
+    } else if (secondGroupRow) {
       const tb2 = await fetchPodiumTiebreakInputs(
         secondGroupRow,
         pairings as PodiumPairingRow[],
@@ -1587,29 +1620,19 @@ export default function StandingsScreen({ route, navigation }: Props) {
       // cutoffPosition=0 para el caso sin top (frontera = 1er puesto); con top_size=4 no
       // importa el valor acá — solo se usa `standings`, no `cutoffTieGroup` (el cutoff real de
       // top4 lo calcula EventDetailScreen aparte).
-      // BO1/BO3 = 1 punto por pairing ganado (r.eg); BO2 = 3 por ganado, 1 por empate
-      // (official_draw=true) — ver pointsAwardedTo en podium.ts.
+      // Orden primario por enfrentamientos GANADOS (fase 2); BO2: por puntos (3/1/0). Los walkovers ya figuran como ganados del rival y perdidos de quien se fue (regla B).
       const isBo2 = rawMatchFormat === 'bo2';
-      const pointsByParticipant = new Map<string, number>();
-      for (const r of rowsBuilt) pointsByParticipant.set(r.participantId, isBo2 ? 0 : r.eg);
-      if (isBo2) {
-        for (const pr of pairings as any[]) {
-          const w = pr.official_winner_participant_id as string | null;
-          if (w != null) {
-            pointsByParticipant.set(w, (pointsByParticipant.get(w) ?? 0) + 3);
-          } else if (pr.official_draw) {
-            const a = String(pr.participant_a_id);
-            const b = String(pr.participant_b_id);
-            pointsByParticipant.set(a, (pointsByParticipant.get(a) ?? 0) + 1);
-            pointsByParticipant.set(b, (pointsByParticipant.get(b) ?? 0) + 1);
-          }
-        }
-      }
-      const standingInputs: RoundRobinStandingInput[] = rowsBuilt.map((r) => ({
-        participantId: r.participantId,
-        points: pointsByParticipant.get(r.participantId) ?? 0,
-        leftEventAt: r.leftEventAt,
-      }));
+      const standingInputs: RoundRobinStandingInput[] = buildRoundRobinStandingInputs(
+        rowsBuilt.map((r) => ({ id: r.participantId, left_event_at: r.leftEventAt })),
+        (pairings as any[]).map((pr) => ({
+          participant_a_id: String(pr.participant_a_id),
+          participant_b_id: String(pr.participant_b_id),
+          official_winner_participant_id:
+            pr.official_winner_participant_id != null ? String(pr.official_winner_participant_id) : null,
+          official_draw: !!pr.official_draw,
+        })),
+        isBo2
+      );
       const pairingResultsForRanking: RoundRobinPairingResult[] = (pairings as any[]).map((pr) => {
         const winnerParticipantId =
           pr.official_winner_participant_id != null ? String(pr.official_winner_participant_id) : null;
@@ -1815,6 +1838,7 @@ export default function StandingsScreen({ route, navigation }: Props) {
     // entrar al podio ni por un evento concluido (que puede no tener campeón).
     if (competitionFormat === 'knockout' || competitionFormat === 'zones_knockout') return undefined;
     if (eventStatusStored !== 'completed' && eventStatusStored !== 'concluded') return undefined;
+    if (eventTruncated) return undefined;
     let cancelled = false;
     let dismissT: ReturnType<typeof setTimeout> | undefined;
     void (async () => {
@@ -1835,7 +1859,7 @@ export default function StandingsScreen({ route, navigation }: Props) {
       cancelled = true;
       if (dismissT) clearTimeout(dismissT);
     };
-  }, [eventId, eventStatusStored, competitionFormat]);
+  }, [eventId, eventStatusStored, competitionFormat, eventTruncated]);
 
   // Copa: navegación desde el resultado de una final -> la copa de ESA final queda seleccionada.
   useEffect(() => {
@@ -1848,6 +1872,10 @@ export default function StandingsScreen({ route, navigation }: Props) {
     if (!showPodiumIntro) return;
     const isCupFmt = competitionFormat === 'knockout' || competitionFormat === 'zones_knockout';
     if (!isCupFmt && eventStatusStored !== 'completed' && eventStatusStored !== 'concluded') return;
+    if (eventTruncated) {
+      navigation.setParams({ eventId, showPodiumIntro: undefined });
+      return;
+    }
     let cancelled = false;
     setShowConfettiOnce(true);
     void (async () => {
@@ -1865,7 +1893,7 @@ export default function StandingsScreen({ route, navigation }: Props) {
       cancelled = true;
       clearTimeout(t);
     };
-  }, [showPodiumIntro, eventStatusStored, competitionFormat, eventId, navigation]);
+  }, [showPodiumIntro, eventStatusStored, competitionFormat, eventId, navigation, eventTruncated]);
 
   if (loading) {
     return (

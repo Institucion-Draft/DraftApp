@@ -255,9 +255,10 @@ async function playRealCase(E) {
   ok((await R.state()).status === 'playing' && pos.To === 3, '3º hoy: To', pos);
   await R.beat(EST, KAR);
   pos = await seasonPositions(R.ev);
-  ok((await R.state()).status === 'playing' && pos.Est === undefined && pos.Esteban === 3 && pos.To === undefined, 'jugado un pendiente: el 3º pasa a Esteban, sin concluir', pos);
+  // Métrica = enfrentamientos ganados (fase 2): Esteban y To quedan con 2 ganados cada uno y COMPARTEN el 3º.
+  ok((await R.state()).status === 'playing' && pos.Est === undefined && pos.Esteban === 3 && pos.To === 3, 'jugado un pendiente: Esteban iguala a To (2 ganados) y comparten el 3º, sin concluir', pos);
   const gpos = await globalPositions(R.ev);
-  ok(gpos.Esteban === 3 && gpos.To === undefined, 'y el Ranking Global se recalcula igual', gpos);
+  ok(gpos.Esteban === 3 && gpos.To === 3, 'y el Ranking Global se recalcula igual', gpos);
 
   console.log('\n# Empate de 3 con un pendiente irrelevante');
   const E3 = await newEvent(ws, 5);
