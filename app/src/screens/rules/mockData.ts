@@ -274,3 +274,68 @@ export const SWISS_SECTION3_FINAL_MATCHUPS: RuleMatchup[] = [
   { id: 'final', phaseLabel: 'Final', a: 'Nico', b: 'Fede' },
   { id: 'third', phaseLabel: '3er/4to puesto', a: 'Juli', b: 'Male' },
 ];
+
+/**
+ * "Dar por concluido" — ejemplos del reglamento (reparto de posiciones). Los puestos compartidos usan `rank`
+ * explícito (escalón denso: el siguiente es el inmediato).
+ */
+
+/** Todos contra todos sin top: 5 jugadores, 4 cruces cada uno; Bruno y Carla comparten el 2°, Diego y Elena el 3°. */
+export const CONCLUDE_RR_SHARED_ROWS: RuleStandingsRow[] = [
+  { id: '1', name: 'Ana', pg: 4, pj: 4, rank: 1 },
+  { id: '2', name: 'Bruno', pg: 2, pj: 4, rank: 2, highlight: true },
+  { id: '3', name: 'Carla', pg: 2, pj: 4, rank: 2, highlight: true },
+  { id: '4', name: 'Diego', pg: 1, pj: 4, rank: 3, highlight: true },
+  { id: '5', name: 'Elena', pg: 1, pj: 4, rank: 3, highlight: true },
+];
+
+/** Facu ganó 1 cruce y se fue: sus otros 4 cruces figuran perdidos (y ganados para sus rivales). */
+export const CONCLUDE_RR_LEAVER_ROWS: RuleStandingsRow[] = [
+  { id: '1', name: 'Ana', pg: 5, pj: 5, rank: 1 },
+  { id: '2', name: 'Bruno', pg: 3, pj: 5, rank: 2, highlight: true },
+  { id: '3', name: 'Carla', pg: 3, pj: 5, rank: 2, highlight: true },
+  { id: '4', name: 'Diego', pg: 2, pj: 5, rank: 3 },
+  { id: '5', name: 'Elena', pg: 1, pj: 5, rank: 4 },
+  { id: '6', name: 'Facu', pg: 1, pj: 5, rank: 4 },
+];
+
+/** Top 4 con las semis formadas y sin jugar: se rankean los 4 por la tabla del día. */
+export const CONCLUDE_TOP4_SEEDED_ROWS: RuleStandingsRow[] = [
+  { id: '1', name: 'Ana', pg: 5, pj: 6, rank: 1 },
+  { id: '2', name: 'Bruno', pg: 4, pj: 6, rank: 2, highlight: true },
+  { id: '3', name: 'Carla', pg: 4, pj: 6, rank: 2, highlight: true },
+  { id: '4', name: 'Diego', pg: 3, pj: 6, rank: 3 },
+  { id: '5', name: 'Elena', pg: 1, pj: 6, rank: 5 },
+];
+
+/** Top 4 con las semis jugadas y la final / el 3er puesto sin jugar. */
+export const CONCLUDE_TOP4_SEMIS_PLAYED_BRACKET: BracketRound[] = [
+  {
+    title: 'Semifinales (jugadas)',
+    matches: [
+      { a: { kind: 'player', name: 'Ana (1°)' }, b: { kind: 'player', name: 'Diego (4°)' }, format: 'BO3' },
+      { a: { kind: 'player', name: 'Bruno (2°)' }, b: { kind: 'player', name: 'Carla (3°)' }, format: 'BO3' },
+    ],
+  },
+  {
+    title: 'Final (sin jugar)',
+    matches: [{ a: { kind: 'winnerOf', label: 'SF1' }, b: { kind: 'winnerOf', label: 'SF2' }, format: 'BO3' }],
+  },
+  {
+    title: '3er/4to puesto (sin jugar)',
+    matches: [{ a: { kind: 'player', name: 'Diego' }, b: { kind: 'player', name: 'Carla' }, format: 'BO3' }],
+  },
+];
+
+/** Copa con grupos: enfrentamientos ganados del día (grupos + lo jugado en la copa) de los que ya están en semis. */
+export const CONCLUDE_CUP_ROWS: RuleStandingsRow[] = [
+  { id: '1', name: 'Ana', pg: 5, pj: 6, rank: 1 },
+  { id: '2', name: 'Bruno', pg: 4, pj: 6, rank: 2 },
+];
+
+/** Copa con 3 en semis. */
+export const CONCLUDE_CUP3_ROWS: RuleStandingsRow[] = [
+  { id: '1', name: 'Ana', pg: 5, pj: 6, rank: 1 },
+  { id: '2', name: 'Bruno', pg: 4, pj: 6, rank: 2, highlight: true },
+  { id: '3', name: 'Carla', pg: 4, pj: 6, rank: 2, highlight: true },
+];

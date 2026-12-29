@@ -28,6 +28,7 @@ import {
 } from './podium';
 import { fetchRoundRobinGameWinrateMap } from './roundRobinGameWinrate';
 import { fetchPendingRelease } from './roundRobinRelease';
+import { buildRoundRobinStandingInputs } from './rrStandingInputs';
 
 export type FirstPlaceTiebreakOutcome =
   | { kind: 'no_dispute' }
@@ -66,25 +67,9 @@ export async function computeFirstPlaceStanding(
     official_draw: boolean;
   }[];
 
-  // BO1/BO3 = 1 punto por pairing ganado; BO2 = 3 por ganado, 1 por empate — mismo criterio que
-  // EventDetailScreen.tsx usa en el resto de los bloques de standings.
-  const pointsByParticipant: Record<string, number> = {};
-  for (const part of participants) pointsByParticipant[part.id] = 0;
-  for (const pr of rrPairings) {
-    const w = pr.official_winner_participant_id;
-    if (w != null) {
-      pointsByParticipant[w] = (pointsByParticipant[w] ?? 0) + (isBo2 ? 3 : 1);
-    } else if (isBo2 && pr.official_draw) {
-      pointsByParticipant[pr.participant_a_id] = (pointsByParticipant[pr.participant_a_id] ?? 0) + 1;
-      pointsByParticipant[pr.participant_b_id] = (pointsByParticipant[pr.participant_b_id] ?? 0) + 1;
-    }
-  }
-
-  const standingInputs: RoundRobinStandingInput[] = participants.map((part) => ({
-    participantId: part.id,
-    points: pointsByParticipant[part.id] ?? 0,
-    leftEventAt: part.left_event_at,
-  }));
+  // Orden por winrate de enfrentamientos (BO2: puntos 3/1/0 sobre 3 por cruce); sin el mínimo de 3 completados
+  // (walkover incluido) no se es elegible: queda afuera de `standings`. Ver rrStandingInputs.ts.
+  const standingInputs: RoundRobinStandingInput[] = buildRoundRobinStandingInputs(participants, rrPairings, isBo2);
   const pairingResults: RoundRobinPairingResult[] = rrPairings.map((pr) => {
     const isDraw = pr.official_winner_participant_id == null && pr.official_draw;
     const winnerIsA = pr.official_winner_participant_id === pr.participant_a_id;

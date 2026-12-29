@@ -4,15 +4,17 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { MainStackParamList } from '../navigation/mainStackParams';
 import RoundRobinRulesContent from './rules/roundRobinRulesContent';
 import SwissRulesContent from './rules/swissRulesContent';
+import CopaRulesContent from './rules/copaRulesContent';
 import { useThemedStyles } from '../theme';
 import type { ThemeColors } from '../theme';
 
 type Props = NativeStackScreenProps<MainStackParamList, 'CompetitionRules'>;
-type ModalityTab = 'round_robin' | 'swiss' | 'two_headed_giant';
+type ModalityTab = 'round_robin' | 'swiss' | 'copa' | 'two_headed_giant';
 
 const TABS: { value: ModalityTab; label: string }[] = [
   { value: 'round_robin', label: 'Todos contra todos' },
   { value: 'swiss', label: 'Rondas suizas' },
+  { value: 'copa', label: 'Copas' },
   { value: 'two_headed_giant', label: 'Gigante de dos cabezas' },
 ];
 
@@ -41,6 +43,8 @@ export default function CompetitionRulesScreen(_props: Props) {
         <RoundRobinRulesContent />
       ) : tab === 'swiss' ? (
         <SwissRulesContent />
+      ) : tab === 'copa' ? (
+        <CopaRulesContent />
       ) : (
         <View style={styles.placeholderWrap}>
           <Text style={styles.placeholderTxt}>Próximamente</Text>

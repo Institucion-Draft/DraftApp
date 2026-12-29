@@ -22,6 +22,8 @@ export type PodiumPlayer = {
   bo2Points?: number;
   /** Banquito individual (p. ej. Copa Polémica vs reconocimiento en el mismo peldaño). */
   onStool?: boolean;
+  /** Se fue del evento (left_event_at): no ocupa 2º ni 3º en un todos contra todos. */
+  leftEventAt?: string | null;
 };
 
 export type PodiumStep = {
@@ -317,7 +319,9 @@ const BO2_PENDING_OUTCOMES: ReadonlyArray<readonly [number, number]> = [
  */
 function bo2SecuredSteps(
   pool: PodiumPlayer[],
-  remaining: PairingRemain[]
+  remaining: PairingRemain[],
+  outcomes: ReadonlyArray<readonly [number, number]> = BO2_PENDING_OUTCOMES,
+  maxPending: number = BO2_SECURE_MAX_PENDING
 ): { s2: PodiumPlayer[]; s3: PodiumPlayer[] } | null {
   const idx = new Map(pool.map((p, i) => [p.participantId, i]));
   // Un lado fuera del pool (el campeón) no suma a nadie; su rival sí puede sumar.
@@ -325,7 +329,7 @@ function bo2SecuredSteps(
     .filter((r) => !r.isBlocked)
     .map((r) => ({ a: idx.get(r.participantAId) ?? -1, b: idx.get(r.participantBId) ?? -1 }))
     .filter((r) => r.a >= 0 || r.b >= 0);
-  if (pending.length > BO2_SECURE_MAX_PENDING) return null;
+  if (pending.length > maxPending) return null;
 
   const pts = pool.map((p) => p.bo2Points ?? 0);
   const always2 = pool.map(() => true);
@@ -348,7 +352,7 @@ function bo2SecuredSteps(
       return;
     }
     const { a, b } = pending[i]!;
-    for (const [pa, pb] of BO2_PENDING_OUTCOMES) {
+    for (const [pa, pb] of outcomes) {
       if (a >= 0) pts[a]! += pa;
       if (b >= 0) pts[b]! += pb;
       visit(i + 1);
@@ -386,6 +390,66 @@ function podiumDeclaredChampionBo2Mode(
     steps: [step(1, [champion]), step(2, secured.s2), step(3, secured.s3)],
     spectators: pool.filter((p) => !onPodium.has(p.participantId)),
     isFinal: !hasUnblockedPending(remaining) && secured.s2.length > 0 && secured.s3.length > 0,
+  };
+}
+
+/** Resultados posibles de un cruce pendiente en BO1/BO3 (sin empate): gana A o gana B, medidos en enfrentamientos ganados. */
+const WIN_PENDING_OUTCOMES: ReadonlyArray<readonly [number, number]> = [
+  [1, 0],
+  [0, 1],
+];
+
+/** Mínimo de enfrentamientos completados para entrar al podio: min(3, los que tiene programados). */
+function meetsPodiumThreshold(completed: number, scheduled: number): boolean {
+  return completed >= Math.min(3, scheduled);
+}
+
+/**
+ * Todos contra todos sin top, con campeón definido. La métrica es el NÚMERO de enfrentamientos ganados (BO1/BO3; el
+ * llamador la deja en `bo2Points`) o de puntos (BO2): quienes igualan comparten escalón, el siguiente es el escalón
+ * inmediato y la cascada de desempate NO parte el 2º/3º. Quien se fue no ocupa puesto.
+ *
+ *  - En vivo: un puesto se muestra sólo cuando es irremediable (queda igual en todos los resultados posibles de los
+ *    cruces pendientes; ver bo2SecuredSteps). Lo que no está asegurado queda VACÍO, nunca el parcial del momento.
+ *  - Concluido (los pendientes ya no se juegan): se asignan todos con el estado actual, exigiendo el mínimo de
+ *    enfrentamientos completados; es lo mismo que paga la base.
+ */
+function podiumRoundRobinChampionMode(
+  participants: PodiumPlayer[],
+  champion: PodiumPlayer,
+  remaining: PairingRemain[],
+  bo2: boolean,
+  concluded: boolean
+): PodiumState {
+  const pool = participants.filter((p) => p.participantId !== champion.participantId && !p.leftEventAt);
+  const step = (rank: 1 | 2 | 3, players: PodiumPlayer[]): PodiumStep => ({ rank, players, topPlayerOnStool: null });
+
+  let s2: PodiumPlayer[] = [];
+  let s3: PodiumPlayer[] = [];
+  let isFinal = false;
+  if (concluded) {
+    const pendingOf = (pid: string) =>
+      remaining.filter((r) => r.participantAId === pid || r.participantBId === pid).length;
+    const eligible = pool.filter((p) => meetsPodiumThreshold(p.bo3Completed, p.bo3Completed + pendingOf(p.participantId)));
+    s2 = topBo2PointsTier(eligible);
+    const rm2 = new Set(s2.map((p) => p.participantId));
+    s3 = topBo2PointsTier(eligible.filter((p) => !rm2.has(p.participantId)));
+    isFinal = true;
+  } else {
+    const secured = bo2SecuredSteps(pool, remaining, bo2 ? BO2_PENDING_OUTCOMES : WIN_PENDING_OUTCOMES, bo2 ? BO2_SECURE_MAX_PENDING : 14) ?? {
+      s2: [],
+      s3: [],
+    };
+    s2 = secured.s2;
+    s3 = secured.s3;
+    isFinal =
+      !hasUnblockedPending(remaining) && s2.length > 0 && (s3.length > 0 || pool.length === s2.length);
+  }
+  const onPodium = new Set([champion, ...s2, ...s3].map((p) => p.participantId));
+  return {
+    steps: [step(1, [champion]), step(2, s2), step(3, s3)],
+    spectators: participants.filter((p) => !onPodium.has(p.participantId)),
+    isFinal,
   };
 }
 
@@ -751,7 +815,14 @@ export type RoundRobinStandingInput = {
   points: number;
   /** Si está seteado, el participante se excluye del cálculo de standings/desempate. */
   leftEventAt?: string | null;
+  /** No elegible para posición (p. ej. menos de 3 enfrentamientos completados): se excluye igual que quien se fue. */
+  excluded?: boolean;
 };
+
+/** Clave primaria de orden de la tabla: los puntos (BO1/BO3 = enfrentamientos ganados; BO2 = 3/1/0). */
+function primaryKey(p: RoundRobinStandingInput): number {
+  return p.points;
+}
 
 export type RoundRobinPairingResult = {
   participantAId: string;
@@ -997,8 +1068,9 @@ function rankWithArbitraryInfo(
 
   const byPoints = new Map<number, string[]>();
   for (const p of participants) {
-    if (!byPoints.has(p.points)) byPoints.set(p.points, []);
-    byPoints.get(p.points)!.push(p.participantId);
+    const key = primaryKey(p);
+    if (!byPoints.has(key)) byPoints.set(key, []);
+    byPoints.get(key)!.push(p.participantId);
   }
 
   const order: string[] = [];
@@ -1061,7 +1133,7 @@ export function computeFinalStandingsWithTiebreakSplit(
   cutoffPosition: number = 3,
   gameWinrateMap?: Map<string, number>
 ): FinalStandingsWithTiebreakSplit {
-  const eligible = participants.filter((p) => !p.leftEventAt);
+  const eligible = participants.filter((p) => !p.leftEventAt && !p.excluded);
   const { order: standings, arbitrary } = rankWithArbitraryInfo(eligible, pairings, gameWinrateMap);
 
   if (standings.length <= cutoffPosition) {
@@ -1069,7 +1141,7 @@ export function computeFinalStandingsWithTiebreakSplit(
   }
 
   const pointsById = new Map<string, number>();
-  for (const p of eligible) pointsById.set(p.participantId, p.points);
+  for (const p of eligible) pointsById.set(p.participantId, primaryKey(p));
 
   const cutoffPoints = pointsById.get(standings[cutoffPosition]!) ?? 0;
   const tiedFromCutoff = standings.filter((pid, idx) => {
@@ -1372,6 +1444,28 @@ export function resolveFourthPlaceDisputeOrder(
   return order;
 }
 
+/**
+ * Podio de un evento ya concluido con posiciones persistidas (event_concluded_positions, 0183/0186): lo que paga la
+ * base, tal cual. Un puesto sin nadie queda vacío (p. ej. el 3º huérfano de un top 4). Sin banquitos.
+ */
+export function podiumFromPositions(
+  participants: PodiumPlayer[],
+  positions: { user_id: string; position: number }[]
+): PodiumState {
+  const stepOf = (rank: 1 | 2 | 3): PodiumStep => ({
+    rank,
+    players: participants.filter((p) => positions.some((x) => x.position === rank && x.user_id === p.userId)),
+    topPlayerOnStool: null,
+  });
+  const steps = [stepOf(1), stepOf(2), stepOf(3)];
+  const onPodium = new Set(steps.flatMap((st) => st.players.map((p) => p.participantId)));
+  return {
+    steps,
+    spectators: participants.filter((p) => !onPodium.has(p.participantId)),
+    isFinal: steps[0]!.players.length > 0,
+  };
+}
+
 export function computePodium(
   participants: PodiumPlayer[],
   pairingsRemaining: PairingRemain[],
@@ -1389,6 +1483,14 @@ export function computePodium(
   eventStatus?: string | null,
   finalPending?: boolean | null
 ): PodiumState {
+  // Todos contra todos sin top: la métrica de la tabla es el NÚMERO de enfrentamientos ganados (BO1/BO3) o de puntos
+  // (BO2). Se deja en `bo2Points` para reutilizar los escalones por puntos (dense, empate comparte).
+  const rrNoTop = competitionFormat === 'round_robin' && topSize == null;
+  if (rrNoTop && matchFormat !== 'bo2') {
+    participants = participants.map((p) => ({ ...p, bo2Points: p.bo3Won }));
+  }
+  const byPts = rrNoTop || (competitionFormat === 'round_robin' && matchFormat === 'bo2');
+
   // round_robin + top_size=4 (antes 'round_robin_bo1_top4', ver 0076): el único podio válido
   // sale del bracket (podiumBracketFinalMode). Sin bracket creado todavía, podio vacío — nunca
   // proyectar desde la tabla BO1 (ni podiumPendingMode, podiumSettledMode, ni campeón declarado
@@ -1487,7 +1589,7 @@ export function computePodium(
       activeTiebreakGroup,
       bracketMatches ?? [],
       pairingsRemaining,
-      competitionFormat === 'round_robin' && matchFormat === 'bo2'
+      byPts
     );
   }
 
@@ -1536,6 +1638,15 @@ export function computePodium(
   if (championUserId != null && String(championUserId).trim() !== '') {
     const champ = participants.find((p) => p.userId === championUserId);
     if (champ) {
+      if (rrNoTop) {
+        return podiumRoundRobinChampionMode(
+          participants,
+          champ,
+          pairingsRemaining,
+          matchFormat === 'bo2',
+          eventStatus === 'concluded'
+        );
+      }
       if (competitionFormat === 'round_robin' && matchFormat === 'bo2') {
         return podiumDeclaredChampionBo2Mode(participants, champ, pairingsRemaining);
       }
@@ -1561,9 +1672,5 @@ export function computePodium(
     }
     return podiumPendingMode(participants, pairingsRemaining, totalPlayers);
   }
-  return podiumSettledMode(
-    participants,
-    pairingsRemaining,
-    competitionFormat === 'round_robin' && matchFormat === 'bo2'
-  );
+  return podiumSettledMode(participants, pairingsRemaining, byPts);
 }

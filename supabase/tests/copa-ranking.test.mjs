@@ -15,7 +15,7 @@ const q = async (s, p) => (await db.query(s, p)).rows;
 const one = async (s, p) => (await q(s, p))[0];
 
 // Cadena completa menos la 0173 (0149 es un snapshot que "falla si ya existe": se le tolera).
-for (const f of listMigrations().filter((x) => !/^01(50|51|55|56|58|59|61|68)_/.test(x) && x !== NEW)) {
+for (const f of listMigrations().filter((x) => !/^01(50|51|55|56|58|59|61|68)_/.test(x) && x !== NEW && !/^018[89]_/.test(x))) {
   let sql = fs.readFileSync(path.join(MIGRATIONS_DIR, f), 'utf8');
   if (f.startsWith('0149')) {
     sql = sql
