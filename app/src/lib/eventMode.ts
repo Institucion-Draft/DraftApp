@@ -81,3 +81,29 @@ export function knockoutPlayerCountProblem(playerCount: number): string | null {
   if (playerCount >= KNOCKOUT_MIN_PLAYERS && playerCount <= KNOCKOUT_MAX_PLAYERS) return null;
   return `que haya entre ${KNOCKOUT_MIN_PLAYERS} y ${KNOCKOUT_MAX_PLAYERS} jugadores inscriptos (hay ${playerCount})`;
 }
+
+/**
+ * Suizo: sin repetir rival, N jugadores dan como mucho N-1 rondas. Devuelve el motivo para BLOQUEAR el arranque si las rondas
+ * configuradas no entran (el servidor valida lo mismo), o una advertencia si entran justas (sin margen para que alguien se vaya).
+ * Sin rondas manuales la cantidad automática (ceil(log2 N)) siempre entra.
+ */
+export function swissRoundsCheck(
+  playerCount: number,
+  roundsManual: number | null | undefined,
+): { block: string | null; warn: string | null } {
+  if (roundsManual == null || playerCount < 2) return { block: null, warn: null };
+  const max = playerCount - 1;
+  if (roundsManual > max) {
+    return {
+      block: `bajar las rondas del Suizo a ${max} o menos (hay ${playerCount} jugadores y ${roundsManual} rondas) o sumar jugadores`,
+      warn: null,
+    };
+  }
+  if (roundsManual === max) {
+    return {
+      block: null,
+      warn: `Con ${playerCount} jugadores y ${roundsManual} rondas, todos tienen que jugar contra todos: si alguien se va durante el evento, la última ronda puede no armarse.`,
+    };
+  }
+  return { block: null, warn: null };
+}

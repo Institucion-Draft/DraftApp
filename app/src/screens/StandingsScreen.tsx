@@ -48,7 +48,9 @@ import {
   computePodium,
   podiumFromPositions,
   PODIUM_DEFINING_TIEBREAK_TEXT,
+  buildForcedPairingKeys,
   buildGameWinrateMap,
+  rrPairingKey,
   computeFinalStandingsWithTiebreakSplit,
   rankRoundRobinBo1Standings,
   type PodiumState,
@@ -1633,6 +1635,11 @@ export default function StandingsScreen({ route, navigation }: Props) {
         })),
         isBo2
       );
+      // Cruces resueltos sólo por walkover: no cuentan para la calidad de rivales (decisión E).
+      const forcedKeys = buildForcedPairingKeys(
+        pairings as { id: string; participant_a_id: string; participant_b_id: string }[],
+        matches as { pairing_id: string; status: string; is_walkover?: boolean | null }[]
+      );
       const pairingResultsForRanking: RoundRobinPairingResult[] = (pairings as any[]).map((pr) => {
         const winnerParticipantId =
           pr.official_winner_participant_id != null ? String(pr.official_winner_participant_id) : null;
@@ -1646,6 +1653,7 @@ export default function StandingsScreen({ route, navigation }: Props) {
           isDraw,
           pointsA: isBo2 ? (winnerIsA ? 3 : isDraw ? 1 : 0) : winnerIsA ? 1 : 0,
           pointsB: isBo2 ? (winnerIsB ? 3 : isDraw ? 1 : 0) : winnerIsB ? 1 : 0,
+          forced: forcedKeys.has(rrPairingKey(String(pr.participant_a_id), String(pr.participant_b_id))),
         };
       });
       // Orden de mérito real (head-to-head → calidad de rivales → hash), con TODOS los

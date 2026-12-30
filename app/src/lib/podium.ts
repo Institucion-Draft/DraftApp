@@ -842,7 +842,40 @@ export type RoundRobinPairingResult = {
    */
   pointsA?: number;
   pointsB?: number;
+  /**
+   * El cruce se resolvió SOLO por walkover (alguien se fue y no hay ninguna partida real completada). Mismo criterio que
+   * swiss_pairing_is_forced (0186). No cuenta para la calidad de rivales de nadie (decisión E, Fase 4): ni como rival vencido ni en
+   * los puntos del rival, que se miden con el récord real.
+   */
+  forced?: boolean;
 };
+
+/** Clave estable de un cruce (sin importar el orden de los lados). */
+export function rrPairingKey(a: string, b: string): string {
+  const x = String(a);
+  const y = String(b);
+  return x < y ? `${x}|${y}` : `${y}|${x}`;
+}
+
+/** Cruces "forzados": con alguna partida walkover y ninguna partida real completada. */
+export function buildForcedPairingKeys(
+  pairings: { id: string; participant_a_id: string; participant_b_id: string }[],
+  matches: { pairing_id: string; status: string; is_walkover?: boolean | null }[]
+): Set<string> {
+  const hasWalkover = new Set<string>();
+  const hasReal = new Set<string>();
+  for (const m of matches) {
+    const id = String(m.pairing_id);
+    if (m.is_walkover) hasWalkover.add(id);
+    else if (m.status === 'completed') hasReal.add(id);
+  }
+  const out = new Set<string>();
+  for (const pr of pairings) {
+    const id = String(pr.id);
+    if (hasWalkover.has(id) && !hasReal.has(id)) out.add(rrPairingKey(pr.participant_a_id, pr.participant_b_id));
+  }
+  return out;
+}
 
 export type GameWinrateMatchInput = {
   pairing_id: string;
@@ -955,13 +988,23 @@ function qualityOfRivals(
   pairings: RoundRobinPairingResult[],
   totalPointsMap: Map<string, number>
 ): number {
+  // Récord real (decisión E): los cruces forzados por walkover no suman como rival vencido, y se descuentan de los puntos del rival
+  // lo que ganó/empató por walkover. Sin cruces forzados todo queda igual que siempre.
+  let forcedPoints: Map<string, number> | null = null;
+  for (const pr of pairings) {
+    if (!pr.forced) continue;
+    forcedPoints ??= new Map<string, number>();
+    forcedPoints.set(pr.participantAId, (forcedPoints.get(pr.participantAId) ?? 0) + pointsAwardedTo(pr, pr.participantAId));
+    forcedPoints.set(pr.participantBId, (forcedPoints.get(pr.participantBId) ?? 0) + pointsAwardedTo(pr, pr.participantBId));
+  }
   let quality = 0;
   for (const pr of pairings) {
     if (pr.winnerParticipantId !== pid) continue;
+    if (pr.forced) continue;
     const opponent =
       pr.participantAId === pid ? pr.participantBId : pr.participantBId === pid ? pr.participantAId : null;
     if (opponent != null && !excludeSet.has(opponent)) {
-      quality += totalPointsMap.get(opponent) ?? 0;
+      quality += Math.max(0, (totalPointsMap.get(opponent) ?? 0) - (forcedPoints?.get(opponent) ?? 0));
     }
   }
   return quality;
@@ -1101,12 +1144,8 @@ export type FinalStandingsWithTiebreakSplit = {
   standings: string[];
   /**
    * IDs en disputa por la frontera de `cutoffPosition` (0-based; default 3 = 4to puesto):
-   * participantes con exactamente los mismos puntos que el de esa posición que además cumplen
-   * alguna de estas dos condiciones:
-   * - están en esa posición o más abajo, o
-   * - fueron resueltos arbitrariamente por hash en algún punto de tanda 1 (aunque hayan quedado
-   *   arriba del corte) — un empate que tanda 1 solo pudo "adivinar" no le regala el puesto alto,
-   *   se juega en tanda 2.
+   * participantes con exactamente los mismos puntos que el de esa posición y que la cascada
+   * deja en esa posición o más abajo. Quien queda ARRIBA del corte ya está adentro (Fase 2).
    * Vacío si no queda más de 1 participante cumpliendo lo anterior (corte ya resuelto con
    * evidencia real). Mismo array que `cutoffTieGroup` — se mantiene por compatibilidad con
    * callers existentes (EventDetailScreen.tsx) que ya destructuran este nombre.
@@ -1134,7 +1173,7 @@ export function computeFinalStandingsWithTiebreakSplit(
   gameWinrateMap?: Map<string, number>
 ): FinalStandingsWithTiebreakSplit {
   const eligible = participants.filter((p) => !p.leftEventAt && !p.excluded);
-  const { order: standings, arbitrary } = rankWithArbitraryInfo(eligible, pairings, gameWinrateMap);
+  const { order: standings } = rankWithArbitraryInfo(eligible, pairings, gameWinrateMap);
 
   if (standings.length <= cutoffPosition) {
     return { standings, fourthPlaceTieGroup: [], cutoffTieGroup: [] };
@@ -1144,10 +1183,10 @@ export function computeFinalStandingsWithTiebreakSplit(
   for (const p of eligible) pointsById.set(p.participantId, primaryKey(p));
 
   const cutoffPoints = pointsById.get(standings[cutoffPosition]!) ?? 0;
-  const tiedFromCutoff = standings.filter((pid, idx) => {
-    if ((pointsById.get(pid) ?? 0) !== cutoffPoints) return false;
-    return idx >= cutoffPosition || arbitrary.has(pid);
-  });
+  // Fase 2: quien la cascada deja en el puesto del corte o por debajo Y tiene los mismos puntos que ese puesto disputa el corte.
+  // Quien la cascada deja ARRIBA del corte ya está adentro, aunque haya empatado en puntos y lo haya decidido el sorteo estable: antes
+  // se lo metía en la disputa, y entonces el top 3 se completaba con gente de más abajo (alguien con menos puntos entraba al Top 4).
+  const tiedFromCutoff = standings.filter((pid, idx) => idx >= cutoffPosition && (pointsById.get(pid) ?? 0) === cutoffPoints);
 
   const cutoffTieGroup = tiedFromCutoff.length > 1 ? tiedFromCutoff : [];
   return { standings, fourthPlaceTieGroup: cutoffTieGroup, cutoffTieGroup };
@@ -1186,7 +1225,7 @@ export type FourthPlaceTiebreakBracket = {
  * - 2: un BO1 entre ambos, el ganador es el 4to puesto.
  * - 3: el 1° tiene bye; BO1 entre 2° y 3°; el ganador juega BO1 contra el 1°; ese ganador es el 4to puesto.
  * - 4: BO1 entre 1°-4° y BO1 entre 2°-3° (en paralelo); los ganadores juegan BO1 entre sí por el 4to puesto.
- * - 5+: el 1° ordenado queda 4to puesto directo, sin partidos; el resto no pasa al top4.
+ * - 5+: los 4 mejores del orden juegan como con 4 (semis 1°-4° y 2°-3° + final, cada una a 1 partido); el 5° en adelante no pasa al top4 (Fase 2).
  */
 export function computeFourthPlaceTiebreakBracket(
   tieGroup: string[],
@@ -1208,11 +1247,9 @@ export function computeFourthPlaceTiebreakBracket(
       (totalPointsMap.get(pr.participantBId) ?? 0) + pointsAwardedTo(pr, pr.participantBId)
     );
   }
-  const ordered = resolveTieGroup(tieGroup, pairings, totalPointsMap, gameWinrateMap).order;
+  const ordered = resolveTieGroup(tieGroup, pairings, totalPointsMap, gameWinrateMap).order.slice(0, 4);
 
-  if (ordered.length >= 5) {
-    return { fourthPlaceParticipantId: ordered[0]!, matches: [] };
-  }
+  // Con 5 o más empatados juegan los 4 primeros de la cascada (el slice de arriba); el resto queda afuera del desempate y del top 4.
 
   if (ordered.length === 2) {
     const matches: FourthPlaceTiebreakMatch[] = [
@@ -1322,10 +1359,6 @@ function releaseSignature(
   }
   if (cutoffTieGroup.length === 0) return { qualifiedIds: standings.slice(0, 4), tiedIds: [] };
   const rest = standings.filter((pid) => !cutoffTieGroup.includes(pid)).slice(0, 3);
-  if (cutoffTieGroup.length >= 5) {
-    const direct = computeFourthPlaceTiebreakBracket(cutoffTieGroup, results, winrates).fourthPlaceParticipantId!;
-    return { qualifiedIds: [...rest, direct], tiedIds: [] };
-  }
   return { qualifiedIds: rest, tiedIds: cutoffTieGroup };
 }
 
@@ -1495,7 +1528,9 @@ export function computePodium(
   // sale del bracket (podiumBracketFinalMode). Sin bracket creado todavía, podio vacío — nunca
   // proyectar desde la tabla BO1 (ni podiumPendingMode, podiumSettledMode, ni campeón declarado
   // aplican a este formato).
-  if (competitionFormat === 'round_robin' && topSize === 4 && activeTiebreakGroup == null) {
+  // Suizo + Top 4 (Fase 5): igual. El bracket (group_origin='swiss_topcut') es el único podio válido; mientras no exista (rondas suizas
+  // en curso, o terminadas y el bracket todavía sin armar) no se muestra el podio provisorio de la tabla suiza.
+  if ((competitionFormat === 'round_robin' || competitionFormat === 'swiss') && topSize === 4 && activeTiebreakGroup == null) {
     return {
       steps: [emptyStep(1), emptyStep(2), emptyStep(3)],
       spectators: participants,
@@ -1672,5 +1707,12 @@ export function computePodium(
     }
     return podiumPendingMode(participants, pairingsRemaining, totalPlayers);
   }
-  return podiumSettledMode(participants, pairingsRemaining, byPts);
+  // Sin campeón definido ni nadie irremediablemente 1º EN SOLEDAD: si el mejor escalón de la tabla lo comparten 2 o más
+  // (siguen en disputa por el 1º), no hay podio. Ni 1º, ni 2º, ni 3º: mostrar a los que siguen en la tabla como 2º/3º
+  // sería inventar un podio que el desempate todavía tiene que decidir.
+  const settled = podiumSettledMode(participants, pairingsRemaining, byPts);
+  if (settled.steps[0]!.players.length > 1) {
+    return { steps: [emptyStep(1), emptyStep(2), emptyStep(3)], spectators: participants, isFinal: false };
+  }
+  return settled;
 }

@@ -1,7 +1,8 @@
 /**
  * "Dar por concluido" de un todos contra todos sin top (0174). Usa el mismo orden que la tabla y la siembra del
  * desempate (computeFirstPlaceStanding → resolveTieGroup). Con el 1er puesto empatado reparte como si el desempate
- * se jugara completo y en cada cruce ganara el mejor sembrado (RPC conclude_round_robin_by_seed).
+ * se jugara completo y en cada cruce ganara el mejor sembrado (RPC conclude_round_robin_by_seed). Con 5 o más empatados no se
+ * simula: el mejor de la cascada es el campeón y el resto comparte el 2º.
  */
 import { supabase } from './supabase';
 import { computeFourthPlaceTiebreakBracket } from './podium';
@@ -55,7 +56,11 @@ export async function concludeRoundRobin(
     return champion ? { kind: 'leader', championUserId: champion.user_id } : fail('No se pudo resolver el campeón.');
   }
 
-  const tied = cutoffTieGroup.slice(0, 4);
-  const { matches } = computeFourthPlaceTiebreakBracket(tied, pairingResults, gameWinrateMap);
-  return bySeed(matches, tied);
+  // 5 o más empatados por el 1º: no se simula nada. El mejor de la cascada es el campeón y TODOS los demás empatados (también los que
+  // el desempate jugado dejaría afuera del recorte a 4) comparten el 2º (0192).
+  if (cutoffTieGroup.length >= 5) return bySeed([], cutoffTieGroup);
+
+  // 2 a 4 empatados: se reparte como si el desempate se jugara completo y en cada cruce ganara el mejor sembrado.
+  const { matches } = computeFourthPlaceTiebreakBracket(cutoffTieGroup, pairingResults, gameWinrateMap);
+  return bySeed(matches, cutoffTieGroup);
 }

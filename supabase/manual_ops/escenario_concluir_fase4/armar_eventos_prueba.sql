@@ -15,6 +15,36 @@
 --        Al concluir: 1º y 2º los dos finalistas (1º el mejor de la tabla del día); 3º vacante (nadie suma el 3º).
 begin;
 
+-- LIMPIEZA PREVIA: borra TODOS los eventos de prueba de cualquier escenario (ids fijos f?xxxxxxx-0000-4000-8000-0000000000NN), así que
+-- al armar éste quedan sólo sus eventos. FK-safe; no toca eventos reales (los ids reales son aleatorios) ni usuarios ni el grupo.
+do $limpieza$
+declare
+  c_ev uuid[];
+begin
+  select coalesce(array_agg(id), '{}'::uuid[]) into c_ev
+  from public.draft_events
+  where id::text ~ '^f[0-9a-f]{7}-0000-4000-8000-0000000000[0-9a-f]{2}$';
+
+  if to_regclass('public.event_concluded_positions') is not null then
+    delete from public.event_concluded_positions where event_id = any(c_ev);
+  end if;
+  if to_regclass('public.knockout_slots') is not null then
+    delete from public.knockout_slots where group_id in (select id from public.event_tiebreak_groups where event_id = any(c_ev));
+  end if;
+  delete from public.event_tiebreak_bracket_matches where group_id in (select id from public.event_tiebreak_groups where event_id = any(c_ev));
+  delete from public.event_tiebreak_group_participants where group_id in (select id from public.event_tiebreak_groups where event_id = any(c_ev));
+  delete from public.event_tiebreak_groups where event_id = any(c_ev);
+  delete from public.matches where pairing_id in (select id from public.pairings where event_id = any(c_ev));
+  delete from public.pairings where event_id = any(c_ev);
+  if to_regclass('public.event_participant_avatar_history') is not null then
+    delete from public.event_participant_avatar_history where event_id = any(c_ev);
+  end if;
+  delete from public.event_participants where event_id = any(c_ev);
+  delete from public.draft_events where id = any(c_ev);   -- el resto cuelga en cascada de acá
+  raise notice 'Eventos de prueba anteriores borrados: %', coalesce(array_length(c_ev, 1), 0);
+end;
+$limpieza$;
+
 do $$
 declare
   c_ev uuid[] := array['f4a5e700-0000-4000-8000-000000000001', 'f4a5e700-0000-4000-8000-000000000002',
@@ -84,7 +114,7 @@ begin
     values (v_ws, v_uid, 'member')
     on conflict (workspace_id, user_id) do nothing;
   end loop;
-  if (select count(*) from public.workspace_members where workspace_id = v_ws and user_id::text like 'a5e7a00%') <> 8 then
+  if (select count(*) from public.workspace_members where workspace_id = v_ws and user_id::text like 'a5e7a00%') < 8 then
     raise exception 'No quedaron los 8 usuarios de prueba como miembros del grupo.';
   end if;
 

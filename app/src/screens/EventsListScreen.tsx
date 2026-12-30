@@ -412,7 +412,7 @@ export default function EventsListScreen({ navigation, route }: Props) {
                     </Text>
                     <Text style={styles.meta}>Estado: {getEventStatusLabel(item.status)}</Text>
                     <Text style={styles.meta}>
-                      Modalidad:{' '}
+                      Formato de competición:{' '}
                       {formatEventMode(item.event_type, item.competition_format, item.top_size, item.match_format, item.topcut_format) || '—'}
                     </Text>
                     <Text style={styles.meta}>Cubo: {item.cube_id ? cubeMap[item.cube_id] ?? '—' : 'Sin definir'}</Text>

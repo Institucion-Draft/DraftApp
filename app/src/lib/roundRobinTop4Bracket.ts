@@ -63,12 +63,13 @@ import { supabase } from './supabase';
 import {
   computeFinalStandingsWithTiebreakSplit,
   computeFourthPlaceTiebreakBracket,
+  rrPairingKey,
   resolveFourthPlaceDisputeOrder,
   type BracketMatchPodiumInput,
   type RoundRobinStandingInput,
   type RoundRobinPairingResult,
 } from './podium';
-import { fetchRoundRobinGameWinrateMap } from './roundRobinGameWinrate';
+import { fetchRoundRobinForcedPairingKeys, fetchRoundRobinGameWinrateMap } from './roundRobinGameWinrate';
 import { fetchPendingRelease } from './roundRobinRelease';
 
 /** ¿Existe alguna fila group_type='bracket' (cualquier status) para este evento? Si sí, el top4
@@ -223,6 +224,7 @@ export async function computeAndCreateTop4Bracket(
     points: pointsByParticipant[part.id] ?? 0,
     leftEventAt: part.left_event_at,
   }));
+  const forcedKeys = await fetchRoundRobinForcedPairingKeys(eventId);
   const pairingResults: RoundRobinPairingResult[] = rrPairings.map((pr) => {
     const isDraw = pr.official_winner_participant_id == null && pr.official_draw;
     const winnerIsA = pr.official_winner_participant_id === pr.participant_a_id;
@@ -236,6 +238,7 @@ export async function computeAndCreateTop4Bracket(
       isDraw,
       pointsA,
       pointsB,
+      forced: forcedKeys.has(rrPairingKey(pr.participant_a_id, pr.participant_b_id)),
     };
   });
 

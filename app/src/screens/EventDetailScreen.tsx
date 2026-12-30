@@ -35,7 +35,7 @@ import { getEventStatusLabel } from '../lib/labels';
 import { formatEventMode } from '../lib/eventMode';
 import { isDraftStarted, seatingBlocksStart, seatingButton } from '../lib/eventSeating';
 import { fetchSeatingState } from '../lib/eventSeatingApi';
-import { knockoutPlayerCountProblem, normalizeCompetitionFormat } from '../lib/eventMode';
+import { knockoutPlayerCountProblem, normalizeCompetitionFormat, swissRoundsCheck } from '../lib/eventMode';
 import { isConcludeAvailable } from '../lib/concludeAvailability';
 import { CUP_CONSUELO_NAME, cupPrimaName, isKnockoutCupOrigin } from '../lib/knockoutRounds';
 import { genderedWord, resolveGenderedText, type Gender } from '../lib/genderText';
@@ -74,6 +74,7 @@ type EventRow = {
   current_swiss_round?: number | null;
   swiss_rounds_total?: number | null;
   swiss_rounds_manual?: number | null;
+  /** Suizo (0097): motivo por el que no se pudo armar la ronda siguiente; null si no hay bloqueo. */
   /** Grupos + Copa (0136): null hasta que se sortean las zonas (draw_zones). */
   zones_drawn_at?: string | null;
   /** Grupos + Copa (0137): la fase de grupos terminó (todos los pairings de zona e interzonal resueltos). */
@@ -1116,8 +1117,13 @@ export default function EventDetailScreen({ route, navigation }: Props) {
       : null;
   // Sortear lugares en la mesa: con el toggle ON no se puede arrancar sin un sorteo vigente (la base lo exige también).
   const missingSeating = seatingBlocksStart({ enabled: !!event?.random_seating_enabled, seating: seatingState });
+  // Suizo: las rondas configuradas tienen que entrar en los inscriptos (el servidor valida lo mismo, 0191).
+  const swissCheck =
+    event?.competition_format === 'swiss' && event?.event_type !== 'two_headed_giant'
+      ? swissRoundsCheck(participantCount, event?.swiss_rounds_manual)
+      : { block: null, warn: null };
   const startDraftDisabled =
-    missingCube || missingVenue || missingParticipants || missingGiantRandomization || knockoutCountProblem != null || missingSeating;
+    missingCube || missingVenue || missingParticipants || missingGiantRandomization || knockoutCountProblem != null || missingSeating || swissCheck.block != null;
   const missingStartRequirements: string[] = [];
   if (missingCube) missingStartRequirements.push('seleccionar el cubo');
   if (missingVenue) missingStartRequirements.push('seleccionar la sede');
@@ -1128,6 +1134,7 @@ export default function EventDetailScreen({ route, navigation }: Props) {
     missingStartRequirements.push('sortear los equipos primero');
   }
   if (knockoutCountProblem) missingStartRequirements.push(knockoutCountProblem);
+  if (swissCheck.block) missingStartRequirements.push(swissCheck.block);
   if (missingSeating) missingStartRequirements.push('sortear los lugares en la mesa');
   const startDraftDisabledHint = missingStartRequirements.length
     ? `Falta ${missingStartRequirements.join(', ')}`
@@ -1443,7 +1450,7 @@ export default function EventDetailScreen({ route, navigation }: Props) {
         {(() => {
           // Modalidad (qué se juega): mismo texto que la lista de eventos. Si no se puede determinar, no se muestra la línea.
           const mode = formatEventMode(event.event_type, event.competition_format ?? null, event.top_size ?? null, event.match_format ?? null, event.topcut_format ?? null);
-          return mode ? <Text style={styles.meta}>Modalidad: {mode}</Text> : null;
+          return mode ? <Text style={styles.meta}>Formato de competición: {mode}</Text> : null;
         })()}
       </View>
 
@@ -1771,7 +1778,7 @@ export default function EventDetailScreen({ route, navigation }: Props) {
                       const mins = Math.floor(totalSec / 60);
                       const secs = totalSec % 60;
                       const timeStr = secs > 0 ? `${mins} min ${secs} seg` : `${mins} min`;
-                      Alert.alert('Iniciar draft', `¿Iniciar el draft? Tiempo estimado: ${timeStr}`, [
+                      Alert.alert('Iniciar draft', `¿Iniciar el draft? Tiempo estimado: ${timeStr}${swissCheck.warn ? `\n\n${swissCheck.warn}` : ''}`, [
                         { text: 'Volver', style: 'cancel' },
                         {
                           text: 'Iniciar',
@@ -1782,7 +1789,7 @@ export default function EventDetailScreen({ route, navigation }: Props) {
                         },
                       ]);
                     } else {
-                      Alert.alert('Iniciar draft', '¿Iniciar el draft? Se cierran las inscripciones.', [
+                      Alert.alert('Iniciar draft', `¿Iniciar el draft? Se cierran las inscripciones.${swissCheck.warn ? `\n\n${swissCheck.warn}` : ''}`, [
                         { text: 'Volver', style: 'cancel' },
                         {
                           text: 'Iniciar',
@@ -2137,6 +2144,7 @@ export default function EventDetailScreen({ route, navigation }: Props) {
           )}
         </View>
       ) : null}
+
 
       {canManageEvent &&
        event.competition_format === 'round_robin' &&
