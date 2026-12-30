@@ -30,6 +30,7 @@ import {
   SECTION6_CASE4_ROWS,
   SECTION6_CASE4_BRACKET,
   SECTION6_CASE5PLUS_ROWS,
+  SECTION6_CASE5PLUS_BRACKET,
   SECTION6_THIRD_PLACE_TIE_ROWS,
   CONCLUDE_RR_SHARED_ROWS,
   CONCLUDE_RR_LEAVER_ROWS,
@@ -154,16 +155,17 @@ export default function RoundRobinRulesContent() {
           {
             title: 'Calidad de rivales',
             description:
-              'Se suman los puntos totales de los rivales a los que cada uno le ganó, sin contar rivales que forman parte del propio grupo empatado. Gana el que le ganó a rivales más fuertes.',
+              'Se suman los puntos totales de los rivales a los que cada uno le ganó (en BO2 solo cuentan los rivales vencidos, no los empatados), sin contar a los que forman parte del propio grupo empatado. Gana el que suma más. Con 3 o más empatados esto elige solo al mejor: con los que quedan se vuelve a aplicar el desempate olímpico entre ellos (y, si hace falta, los criterios siguientes). Se usa el récord real: un cruce que se resolvió solo porque el rival se fue (walkover) no cuenta como rival vencido, y las victorias por walkover de un rival no se suman a sus puntos.',
             examples: [
-              'Ana, Bruno y Carla comparten posición en un ciclo perfecto, con el mismo winrate individual entre los tres (o sin ser BO3). Se pasa a calidad de rivales: si Ana le ganó a alguien que terminó 2do en la tabla general y Bruno solo le ganó a alguien que terminó último, Ana queda arriba.',
+              'Ana, Bruno y Carla comparten posición en un ciclo perfecto, con el mismo winrate individual entre los tres (o sin ser BO3). Se pasa a calidad de rivales: Ana le ganó a alguien que sumó 4 victorias, Bruno solo a alguien que sumó 1 y Carla a alguien con 2: Ana queda primera. Después se vuelve al desempate olímpico entre Bruno y Carla: si Carla le ganó a Bruno, queda segunda.',
               'En BO2, Ana y Pedro empataron su cruce directo y terminaron con la misma cantidad de puntos en la tabla: como el resultado directo fue un empate, se pasa directo a la calidad de rivales de cada uno.',
+              'Si un rival de Ana se fue y ella le ganó por walkover, ese cruce no suma como rival vencido. Y si alguien al que Ana le ganó consiguió una de sus victorias porque otro jugador se fue, esa victoria tampoco se cuenta en sus puntos.',
             ],
           },
           {
-            title: 'Desempate al azar',
+            title: 'Orden fijo',
             description:
-              'Si ni siquiera los criterios anteriores rompen el empate, se aplica un criterio de desempate al azar. Así la tabla siempre queda con un orden único.',
+              'Si ni siquiera los criterios anteriores rompen el empate, se aplica un orden fijo (un sorteo estable a partir del identificador de cada jugador). No es un azar que cambie cada vez: entre los mismos empatados siempre da el mismo resultado. Así la tabla siempre queda con un orden único.',
           },
         ]}
       />
@@ -191,7 +193,7 @@ export default function RoundRobinRulesContent() {
         primero de la tabla y ya no puede quedar trabado por un empate. Si hay empate en el 1er puesto, las
         posiciones y las copas se reparten igual que si se jugara el desempate completo y en cada cruce ganara el
         mejor ubicado: el 1° es campeón, el 2° queda segundo y, si eran 4, el 3° y el 4° comparten el tercer
-        puesto.
+        puesto. Con 5 o más empatados por el 1°, el campeón es el primero de la cascada de la sección 3 y todos los demás empatados comparten el 2° puesto.
       </Text>
 
       <View style={rs.sectionDivider} />
@@ -234,8 +236,14 @@ export default function RoundRobinRulesContent() {
 
       <Text style={rs.h3}>5 o más empatados</Text>
       <Text style={rs.paragraph}>
-        El grupo se recorta a 4 aplicando las reglas de la sección 3; a partir de ahí, mismo esquema que el
-        caso de 4 empatados.
+        El grupo se recorta a los 4 primeros de la cascada de la sección 3; a partir de ahí, mismo esquema que el
+        caso de 4 empatados. Los que quedan afuera no juegan y terminan por debajo de los que disputaron el
+        desempate (finalista y semifinalistas). Mientras dos o más disputan el 1° puesto, el podio en vivo no
+        muestra ningún puesto: el 1° aparece recién cuando alguien queda primero en soledad.
+      </Text>
+      <Text style={rs.paragraph}>
+        En el ejemplo, los cinco terminan con 2 ganados. Ana, Bruno, Carla y Diego juegan el desempate; Elena, que
+        quedó quinta en la cascada, no juega y queda por debajo de los cuatro.
       </Text>
       <Card style={rs.card}>
         <RuleStandingsTable mode="winrate" rows={SECTION5_CASE5PLUS_ROWS} />
@@ -283,18 +291,27 @@ export default function RoundRobinRulesContent() {
 
       <Text style={rs.h3}>5 o más empatados</Text>
       <Text style={rs.paragraph}>
-        El mejor ordenado según las reglas de la sección 3 toma el 4to puesto directo, sin jugar nada.
+        El grupo se recorta a los 4 primeros de la cascada de la sección 3, que juegan como en el caso de 4
+        empatados (semifinales y final, todo a BO1). Los que quedan afuera no juegan y no pasan al Top 4.
       </Text>
       <Card style={rs.card}>
         <RuleStandingsTable mode="winrate" rows={SECTION6_CASE5PLUS_ROWS} />
       </Card>
+      <Card style={rs.card}>
+        <RuleBracketCard rounds={SECTION6_CASE5PLUS_BRACKET} />
+      </Card>
+      <Text style={rs.paragraph}>
+        En el ejemplo, Diego, Elena, Facu y Gaby son los 4 primeros de la cascada y juegan; Hugo, que quedó
+        quinto de ese grupo, no juega y queda afuera del Top 4.
+      </Text>
 
       <Text style={rs.h3}>¿Qué pasa si el 3er puesto comparte los mismos puntos que el grupo empatado en 4to lugar?</Text>
       <Text style={rs.paragraph}>
         Nada especial: ese jugador ya clasificó directo al Top 4. La sección 3 resuelve el orden interno del
         grupo entero por sus propios criterios (desempate olímpico, etc.) antes de llegar a esta instancia —
-        si esas reglas ya lo dejan en 3er puesto, no entra a esta disputa aunque comparta puntaje con los que
-        sí la juegan.
+        si esas reglas lo dejan en 3er puesto (o más arriba), no entra a esta disputa aunque comparta puntaje
+        con los que sí la juegan: solo disputan el 4to puesto los empatados que la cascada deja en el 4to
+        puesto o más abajo.
       </Text>
       <Text style={rs.exampleLabel}>Ejemplo — Carla queda 3ra, Diego y Elena disputan el 4to puesto</Text>
       <Card style={rs.card}>
@@ -304,21 +321,32 @@ export default function RoundRobinRulesContent() {
       <View style={rs.sectionDivider} />
 
       {/* Sección 7 */}
-      <Text style={rs.h2}>7. El botón "Me voy"</Text>
+      <Text style={rs.h2}>7. El botón "Me estoy yendo"</Text>
       <Text style={rs.paragraph}>
-        Si un jugador debe abandonar el draft antes de completar sus enfrentamientos pendientes, puede
-        marcarse como "ido" (lo hace el propio jugador o el organizador). Esto permite que la competencia se cierre igual, sin que sus partidos pendientes
-        traben el resultado. Los enfrentamientos pendientes de un jugador que se fue quedan deshabilitados.
+        Si un jugador debe abandonar antes de completar sus enfrentamientos pendientes puede tocar "Me estoy
+        yendo" en su perfil del evento. Si deja de jugar sin avisar, lo marca el organizador con "Marcar como
+        ido/a", y el organizador también puede revertirlo con "Revertir". No se puede marcar mientras tenga una
+        partida en curso. Sus cruces pendientes de la fase liga se resuelven como walkover a favor del rival, sin
+        trabar el cierre del evento. En la tabla de ese evento, los cruces que le quedaron sin jugar cuentan como
+        perdidos para él (y ganados para su rival), solo para las posiciones y los puntos de ese evento: no
+        afecta las estadísticas globales ni el historial contra otros jugadores.
       </Text>
       <Text style={rs.paragraph}>
-        Si alguien deja de jugar sin avisar, el organizador lo marca como "ido". En la tabla de ese evento, los cruces que le quedaron sin jugar cuentan como perdidos para él y como
-        ganados para sus rivales. Si ganó 1 cruce y se fue, figura con 1 ganado y todos los demás perdidos, y su
-        posición baja en consecuencia. Esto vale solo para las posiciones y los puntos de ese evento: no suma
-        ni resta en las estadísticas globales ni en el historial contra otros jugadores.
+        Si se enfrentaban dos jugadores que se fueron, el cruce se resuelve por orden de salida: pierde el que
+        se fue primero y gana el que se fue después. Si alguno de los dos vuelve al evento, el cruce lo gana el
+        que volvió; si vuelven los dos, el cruce queda abierto para jugarse.
       </Text>
       <Text style={rs.paragraph}>
-        Se puede usar hasta que arranque cualquier desempate o partido de la fase mata-mata. Una vez que eso
-        ocurre, ya no se puede modificar.
+        Quien se fue sigue apareciendo en la tabla, con un asterisco (*) junto al nombre y sus derrotas, pero no puede ocupar un puesto del podio.
+        Sus derrotas por walkover no cuentan para la calidad de rivales de sus oponentes (sección 3): se usa el
+        récord real que tenía al irse.
+      </Text>
+      <Text style={rs.paragraph}>
+        Esto también está soportado en el mata-mata y en los desempates reales: si alguien que iba a disputar un
+        desempate o el Top 4 se va antes de que arranque su cruce, el grupo o el cupo se recalcula entero con los
+        mismos criterios y sube el siguiente en mérito, sin jugar nada extra. Si la salida ocurre con un cruce
+        ya arrancado, solo se resuelve por walkover la llave puntual de esa persona, sin tocar el resto. Si hay
+        más de una salida, cada una se recalcula sobre el estado ya actualizado por la anterior.
       </Text>
 
       <View style={rs.sectionDivider} />
@@ -333,7 +361,7 @@ export default function RoundRobinRulesContent() {
       <Text style={rs.h3}>Reglas generales del podio</Text>
       <Text style={rs.paragraph}>
         • El 1° puesto siempre es una sola persona: se define jugando si se puede o, al concluir, por la tabla
-        con los criterios de la sección 3 (y como último recurso, el desempate al azar).
+        con los criterios de la sección 3 (y como último recurso, el orden fijo).
       </Text>
       <Text style={rs.paragraph}>
         • El 2° y el 3° se comparten entre quienes tienen el mismo número de enfrentamientos ganados (en BO2, de puntos). Los criterios de la
@@ -341,8 +369,10 @@ export default function RoundRobinRulesContent() {
         comparten el 2°, el que sigue es 3°.
       </Text>
       <Text style={rs.paragraph}>
-        • Para entrar al podio hace falta haber completado al menos 3 enfrentamientos (un walkover cuenta como
-        completado). Con menos, el jugador figura en la tabla pero no puede ocupar una posición.
+        • Solo en Liga sin top: para entrar al podio hace falta haber completado al menos 3 enfrentamientos (un
+        walkover cuenta como completado) o, si le tocaban menos de 3, todos los suyos. Con menos, el jugador
+        figura en la tabla pero no puede ocupar una posición. En Liga + Top 4 no hay mínimo: la posición sale
+        del mata-mata.
       </Text>
       <Text style={rs.paragraph}>
         • Un enfrentamiento empezado pero sin terminar (por ejemplo una serie BO3 en 1-0) cuenta como no
@@ -360,7 +390,8 @@ export default function RoundRobinRulesContent() {
       <Text style={rs.paragraph}>
         Si hay empate por el 1° puesto, se juega el desempate real de la sección 5 (si no se jugó, se reparte
         como si en cada cruce ganara el mejor ubicado; con 4 empatados el 3er puesto no se juega y los dos que
-        pierden la semifinal comparten el 3°). Con el 1° ya definido, el 2° y el 3° se comparten entre quienes
+        pierden la semifinal comparten el 3°; con 5 o más empatados, el campeón es el primero de la cascada y los
+        demás empatados comparten el 2°). Con el 1° ya definido, el 2° y el 3° se comparten entre quienes
         tienen el mismo número de ganados (en BO2, de puntos). Si uno completó un cruce menos que otro, igual comparten:
         lo que cuenta es cuántos ganaron.
       </Text>
@@ -368,13 +399,13 @@ export default function RoundRobinRulesContent() {
       <Card style={rs.card}>
         <RuleStandingsTable mode="winrate" rows={CONCLUDE_RR_SHARED_ROWS} winrateLabels={{ won: 'EG', total: 'EC' }} />
       </Card>
-      <Text style={rs.exampleLabel}>Ejemplo — Facu ganó 1 cruce y se fue</Text>
+      <Text style={rs.exampleLabel}>Ejemplo — Facu ganó 1 cruce y se fue (el asterisco lo marca)</Text>
       <Card style={rs.card}>
         <RuleStandingsTable mode="winrate" rows={CONCLUDE_RR_LEAVER_ROWS} winrateLabels={{ won: 'EG', total: 'EC' }} />
       </Card>
       <Text style={rs.paragraph}>
-        Facu figura con 1 ganado y 4 perdidos. Cada uno de esos 4 cruces sin jugar cuenta como ganado para su
-        rival, que ya lo tiene sumado en su fila.
+        Facu figura con 1 ganado y 4 perdidos, pero como se fue no ocupa ningún puesto (Elena queda 4ta). Cada
+        uno de esos 4 cruces sin jugar cuenta como ganado para su rival, que ya lo tiene sumado en su fila.
       </Text>
 
       <Text style={rs.h3}>Liga + Top 4</Text>
@@ -422,8 +453,7 @@ export default function RoundRobinRulesContent() {
       </Text>
       <Text style={rs.paragraph}>
         • Si la Final ya se jugó y solo falta el 3er/4to puesto, el evento queda abierto: el 3° se paga cuando se
-        juegue. Si pasan unos 25 días desde que se definió el campeón, el 3° se da por vacante (un organizador puede
-        revertirlo).
+        juegue. Si no se va a jugar, quien organiza puede tocar "Dar por concluido" y el 3° queda vacante.
       </Text>
       <Text style={rs.exampleLabel}>Ejemplo — semis jugadas, Final y 3er puesto sin jugar</Text>
       <Card style={rs.card}>

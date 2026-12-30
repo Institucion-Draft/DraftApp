@@ -26,22 +26,26 @@ export default function SwissRulesContent() {
       <Text style={rs.paragraph}>
         Se ordena por puntos: 3 por victoria, 1 por empate (el empate real de enfrentamiento solo
         puede darse en BO2), 0 por derrota. Cuando la cantidad de jugadores activos es impar,
-        alguien no tiene rival esa ronda y recibe un bye: se le da prioridad a quien viene peor
-        posicionado y todavía no tuvo uno. El bye suma puntos sin jugar, pero no vale lo mismo en
-        todos los formatos.
+        alguien no tiene rival esa ronda y recibe un bye. Le toca a quien menos byes tuvo (quien
+        nunca tuvo uno va primero) y, entre esos, a quien viene peor posicionado: menos puntos y,
+        si igualan, menor OMW; si siguen iguales, un sorteo estable. Solo si todos los activos ya
+        tuvieron un bye, repite el que menos tuvo, así la ronda nunca se traba por el bye. Además
+        se verifica que el resto se pueda emparejar sin repetir ningún cruce; si con nadie es
+        posible, la ronda no se arma y el organizador ve el motivo en la pantalla del evento. El
+        bye suma puntos sin jugar, pero no vale lo mismo en todos los formatos.
       </Text>
 
       <Text style={rs.h3}>BO1 y BO3</Text>
       <Text style={rs.paragraph}>
         Ahí nunca hay empates. El bye vale 3 puntos, igual que una victoria.
       </Text>
-      <Text style={rs.exampleLabel}>Ejemplo — Juli tuvo un bye en la ronda 2</Text>
+      <Text style={rs.exampleLabel}>Ejemplo — 5 jugadores, 3 rondas, un bye por ronda (Santi en la 1, Juli en la 2, Male en la 3)</Text>
       <Card style={rs.card}>
         <RuleStandingsTable mode="points" rows={SWISS_SECTION1_BO13_ROWS} />
       </Card>
       <Text style={rs.paragraph}>
-        Juli ganó 1 partido y perdió 1, pero llega a 6 puntos igual que Fede (2 ganados, 1
-        perdido) porque el bye de la ronda 2 le sumó 3 puntos sin jugarla.
+        Santi ganó 1 partido y perdió 1, pero llega a 6 puntos igual que Fede (2 ganados, 1
+        perdido) porque el bye de la ronda 1 le sumó 3 puntos sin jugarla.
       </Text>
 
       <Text style={rs.h3}>BO2</Text>
@@ -50,11 +54,12 @@ export default function SwissRulesContent() {
         que una victoria — porque en BO2 empatar un enfrentamiento de verdad ya vale 1 punto, así
         que el bye queda a mitad de camino entre ganar y empatar.
       </Text>
+      <Text style={rs.exampleLabel}>Ejemplo — 5 jugadores, 3 rondas, un bye por ronda (Santi en la 1, Male en la 2, Juli en la 3)</Text>
       <Card style={rs.card}>
         <RuleStandingsTable mode="points" rows={SWISS_SECTION1_BO2_ROWS} />
       </Card>
       <Text style={rs.paragraph}>
-        Male tuvo un bye en la ronda 3: sumó 2 puntos, no 3 — a diferencia de BO1/BO3, donde el
+        Santi tuvo un bye en la ronda 1: sumó 2 puntos, no 3 — a diferencia de BO1/BO3, donde el
         mismo bye hubiera valido una victoria completa.
       </Text>
 
@@ -78,13 +83,19 @@ export default function SwissRulesContent() {
         <Text style={{ fontWeight: '700' }}>siempre</Text> hay Top 4: toda competencia con este
         formato termina en semifinales, final y 3er/4to puesto. Al cerrarse la última ronda de la
         fase regular, los 4 mejores de la tabla pasan directo — el corte se resuelve
-        matemáticamente con los mismos criterios de la sección 4, sin un partido de desempate en
-        vivo. Se cruzan 1° contra 4° y 2° contra 3°.
+        matemáticamente con los criterios de la sección 4 (puntos, OMW%, GW%, OGW% y, al final, un
+        orden fijo). Aunque haya un empate por el 4° puesto, nunca se juega un desempate: a
+        diferencia de Liga + Top 4, el Suizo lo resuelve siempre con esos criterios. Se cruzan 1° contra 4° y 2° contra 3°.
       </Text>
-      <Text style={rs.exampleLabel}>Ejemplo — tabla final de la fase regular</Text>
+      <Text style={rs.exampleLabel}>Ejemplo — tabla final de la fase regular (5 jugadores, 4 rondas)</Text>
       <Card style={rs.card}>
         <RuleStandingsTable mode="points" rows={SWISS_SECTION3_TOP4_ROWS} />
       </Card>
+      <Text style={rs.paragraph}>
+        Nico, Fede y Santi terminan con 9 puntos. Nico queda 1° por OMW% (50% contra 47%); Fede y Santi
+        igualan también en GW% y OGW% (tuvieron los mismos rivales), así que los ordena el último criterio.
+        Juli es 4° con 6 puntos y Male queda afuera.
+      </Text>
       <Text style={rs.exampleLabel}>Ejemplo — bracket armado</Text>
       <Card style={rs.card}>
         <RuleBracketCard rounds={SWISS_SECTION3_BRACKET_ROUNDS} />
@@ -130,9 +141,9 @@ export default function SwissRulesContent() {
               'Igual que OMW%, pero con el porcentaje de partidas individuales ganadas por cada rival (también con piso de 33% cada uno). Mide qué tan duros fueron tus cruces a nivel de partida, no solo de enfrentamiento.',
           },
           {
-            title: 'Desempate determinístico',
+            title: 'Orden fijo',
             description:
-              'Si ni siquiera OGW% separa a todos, se aplica un desempate final determinístico (por ID de usuario), no aleatorio: siempre da el mismo resultado entre los mismos empatados, así la tabla y el bracket quedan sembrados de forma coherente.',
+              'Si ni siquiera OGW% separa a todos, se aplica un orden fijo (por ID de usuario). No es un azar que cambie cada vez: siempre da el mismo resultado entre los mismos empatados, así la tabla y el bracket quedan sembrados de forma coherente.',
           },
         ]}
       />
@@ -140,14 +151,23 @@ export default function SwissRulesContent() {
       <View style={rs.sectionDivider} />
 
       {/* Sección 5 */}
-      <Text style={rs.h2}>5. El botón "Me voy"</Text>
+      <Text style={rs.h2}>5. El botón "Me estoy yendo"</Text>
       <Text style={rs.paragraph}>
-        Igual que en todos contra todos, si un jugador debe abandonar antes de completar sus
-        enfrentamientos pendientes puede marcarse como "ido" (si deja de jugar sin avisar, lo marca el organizador). Sus cruces pendientes de la fase
-        regular se resuelven como walkover a favor del rival, sin trabar el avance de ronda ni el
-        cierre del torneo. En la tabla de ese evento, los cruces que le quedaron sin jugar cuentan
-        como perdidos para él (y ganados para su rival), solo para las posiciones y los puntos de ese
-        evento: no afecta las estadísticas globales ni el historial contra otros jugadores.
+        Si un jugador debe abandonar antes de completar sus enfrentamientos pendientes puede tocar
+        "Me estoy yendo" en su perfil del evento. Si deja de jugar sin avisar, lo marca el organizador
+        con "Marcar como ido/a", y el organizador también puede revertirlo con "Revertir". No se puede
+        marcar mientras tenga una partida en curso. Sus cruces pendientes de la ronda ya armada se
+        resuelven como walkover a favor del rival, sin trabar el avance de ronda ni el cierre del
+        torneo. Las rondas que todavía no se armaron no existen: no le suman puntos, y en la tabla de
+        ese evento cuentan como derrotas suyas. Todo esto vale solo para las posiciones y los puntos
+        de ese evento: no afecta las estadísticas globales ni el historial contra otros jugadores.
+      </Text>
+      <Text style={rs.paragraph}>
+        En la tabla, quien se fue lleva un asterisco (*) junto al nombre. Los cruces que se resolvieron solo por el abandono (walkover) no cuentan para el OMW%, el GW%
+        ni el OGW% de sus rivales: se usa el récord real que tenía al irse. Si se enfrentaban dos
+        jugadores que se fueron, el cruce se resuelve por orden de salida: pierde el que se fue
+        primero y gana el que se fue después. Si alguno de los dos vuelve al evento, el cruce lo gana
+        el que volvió; si vuelven los dos, el cruce queda abierto para jugarse.
       </Text>
       <Text style={rs.paragraph}>
         Como en Suizo el Top 4 siempre existe, esto también está soportado en el bracket real: si
@@ -175,8 +195,8 @@ export default function SwissRulesContent() {
       <Text style={rs.paragraph}>
         • Semifinales formadas pero sin jugar: se ordenan los 4 por la tabla y se asignan el 1°, 2° y 3°. El
         1° siempre es una sola persona (se resuelve con los criterios de la sección 4 y, como último recurso, el
-        desempate determinístico); el 2° y el 3° se comparten entre quienes tienen el mismo número de enfrentamientos ganados (en BO2, de puntos). Hace falta haber
-        completado al menos 3 enfrentamientos (un walkover cuenta) para entrar al podio.
+        orden fijo); el 2° y el 3° se comparten entre quienes tienen los mismos puntos de la tabla (el bye suma). En Suizo no hay
+        mínimo de enfrentamientos para entrar al podio: la posición sale del mata-mata.
       </Text>
       <Text style={rs.paragraph}>
         • Semifinales jugadas: si la Final no se jugó, el 1° es el finalista mejor posicionado y el otro es

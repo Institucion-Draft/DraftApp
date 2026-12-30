@@ -23,10 +23,11 @@ import { supabase } from './supabase';
 import {
   computeFinalStandingsWithTiebreakSplit,
   computeFourthPlaceTiebreakBracket,
+  rrPairingKey,
   type RoundRobinStandingInput,
   type RoundRobinPairingResult,
 } from './podium';
-import { fetchRoundRobinGameWinrateMap } from './roundRobinGameWinrate';
+import { fetchRoundRobinForcedPairingKeys, fetchRoundRobinGameWinrateMap } from './roundRobinGameWinrate';
 import { fetchPendingRelease } from './roundRobinRelease';
 import { buildRoundRobinStandingInputs } from './rrStandingInputs';
 
@@ -70,6 +71,7 @@ export async function computeFirstPlaceStanding(
   // Orden por winrate de enfrentamientos (BO2: puntos 3/1/0 sobre 3 por cruce); sin el mínimo de 3 completados
   // (walkover incluido) no se es elegible: queda afuera de `standings`. Ver rrStandingInputs.ts.
   const standingInputs: RoundRobinStandingInput[] = buildRoundRobinStandingInputs(participants, rrPairings, isBo2);
+  const forcedKeys = await fetchRoundRobinForcedPairingKeys(eventId);
   const pairingResults: RoundRobinPairingResult[] = rrPairings.map((pr) => {
     const isDraw = pr.official_winner_participant_id == null && pr.official_draw;
     const winnerIsA = pr.official_winner_participant_id === pr.participant_a_id;
@@ -83,6 +85,7 @@ export async function computeFirstPlaceStanding(
       isDraw,
       pointsA,
       pointsB,
+      forced: forcedKeys.has(rrPairingKey(pr.participant_a_id, pr.participant_b_id)),
     };
   });
 

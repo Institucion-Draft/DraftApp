@@ -28,9 +28,9 @@ ok(w2.definingTiebreak === true && empty(w2) && w2.isFinal === false, 'RR BO3, e
 const w3 = run(tie3, { finalPending: true });
 ok(w3.definingTiebreak === true && empty(w3), 'empate de 3 por el 1º: lo mismo');
 ok(typeof PODIUM_DEFINING_TIEBREAK_TEXT === 'string' && PODIUM_DEFINING_TIEBREAK_TEXT.length > 10 && /desempate/i.test(PODIUM_DEFINING_TIEBREAK_TEXT), 'hay un texto breve y neutro para el estado');
-// sin el flag (comportamiento anterior): el podio provisorio mostraba a los empatados compartiendo el 1º = el bug
+// sin el flag: antes el podio provisorio mostraba a los empatados compartiendo el 1º (el bug); ahora, con 2 o más en disputa por el 1º, no hay podio
 const old2 = run(tie2);
-ok(firstIds(old2) === 'p1,p2' && !old2.definingTiebreak, 'sin el flag (antes): los dos empatados compartían el primer puesto (la ventana del bug)');
+ok(empty(old2) && !old2.definingTiebreak && old2.isFinal === false, 'sin el flag: dos empatados por el 1º no muestran podio (ni 1º, ni 2º, ni 3º)');
 
 // --- sin empate -------------------------------------------------------------------------------------------------------------------------------
 const nt = run(noTie, { finalPending: false });
